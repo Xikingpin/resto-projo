@@ -1,0 +1,19 @@
+# Automatically detect text files and normalize line endings
+* text=auto
+
+# Use LF for project source files and documentation
+*.vue text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+.gitignore text eol=lf
+LICENSE text eol=lf
+
+# Preserve Windows line endings for Windows scripts
+*.bat text eol=crlf
+*.cmd text eol=crlf

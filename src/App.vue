@@ -1,17 +1,17 @@
 <template>
-  <div id="app">
-    <img alt="Vue logo" src="./assets/logo.png">
-    <HelloWorld msg="Welcome to Your Vue.js App"/>
-  </div>
+  <SignUp />
+  <UsersList />
 </template>
 
 <script>
-import HelloWorld from './components/HelloWorld.vue'
+import SignUp from './components/SignUp.vue'
+import UsersList from './components/UsersList.vue'
 
 export default {
   name: 'App',
   components: {
-    HelloWorld
+    SignUp,
+    UsersList
   }
 }
 </script>

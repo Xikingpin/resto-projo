@@ -1,24 +1,107 @@
-# resto-projo
 
-## Project setup
+# Resto Pro
+
+A restaurant management system built with Vue 3 and Vite.
+
+## Project Overview
+
+Resto Pro is a web application designed to manage restaurant operations, including users, restaurants, menus, and orders.
+
+This project is currently under active development.
+
+## Technology Stack
+
+### Frontend
+- Vue 3
+- JavaScript
+- Vite
+- Vue Router 4
+
+### Development API
+- JSON Server
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js
+- npm
+- Git
+
+### Installation
+
+Clone the repository:
+
+```bash
+git clone YOUR_REPOSITORY_URL
+cd resto-projo
 ```
+
+Install dependencies:
+
+```bash
 npm install
 ```
 
-### Compiles and hot-reloads for development
-```
-npm run serve
+### Set Up the Development Database
+
+Create your local database from the example file:
+
+```powershell
+Copy-Item db.example.json db.json
 ```
 
-### Compiles and minifies for production
-```
-npm run build
+### Run the Application
+
+Start the development API in one terminal:
+
+```bash
+npm run api
 ```
 
-### Lints and fixes files
-```
-npm run lint
+Start the Vue development server in another terminal:
+
+```bash
+npm run dev
 ```
 
-### Customize configuration
-See [Configuration Reference](https://cli.vuejs.org/config/).
+The application will be available at:
+
+http://localhost:5173
+
+The development API will be available at:
+
+http://localhost:3000
+
+## Current Features
+
+- User registration
+- Form validation
+- Duplicate email checking
+- User data storage using JSON Server
+- User listing
+
+## Project Roadmap
+
+- [ ] Dashboard
+- [ ] User management
+- [ ] Restaurant management
+- [ ] Menu management
+- [ ] Order management
+- [ ] Authentication
+- [ ] Automated testing
+- [ ] CI/CD pipeline
+
+## Development Workflow
+
+Development follows an issue-driven workflow using GitHub Issues, feature branches, pull requests, and automated testing.
+
+Each feature should have a defined scope, implementation tasks, and acceptance criteria.
+
+## Project Status
+
+Under active development.
+
+## License
+
+To be determined.
