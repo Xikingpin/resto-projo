@@ -33,7 +33,7 @@ This project is currently under active development.
 Clone the repository:
 
 ```bash
-git clone YOUR_REPOSITORY_URL
+git clone https://github.com/Xikingpin/resto-projo.git
 cd resto-projo
 ```
 
@@ -104,4 +104,4 @@ Under active development.
 
 ## License
 
-To be determined.
+MIT License. See [LICENSE](LICENSE).
