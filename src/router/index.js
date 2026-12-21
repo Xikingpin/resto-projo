@@ -4,23 +4,32 @@ import { createRouter, createWebHistory } from 'vue-router'
 const routes = [
   {
     path: '/',
-    redirect: '/dashboard'
+    component: () => import('../layouts/AppLayout.vue'),
+
+    children: [
+      {
+        path: '',
+        redirect: { name: 'dashboard' }
+      },
+      {
+        path: 'dashboard',
+        name: 'dashboard',
+        component: () => import('../views/DashboardView.vue')
+      },
+      {
+        path: 'users',
+        name: 'users',
+        component: () => import('../components/UsersList.vue')
+      }
+    ]
   },
-  {
-    path: '/dashboard',
-    name: 'dashboard',
-    component: () => import('../views/DashboardView.vue')
-  },
+
   {
     path: '/signup',
     name: 'signup',
     component: () => import('../components/SignUp.vue')
   },
-  {
-    path: '/users',
-    name: 'users',
-    component: () => import('../components/UsersList.vue')
-  },
+
   {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
