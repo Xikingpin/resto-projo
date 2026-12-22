@@ -8,9 +8,14 @@
   },
   "scripts": {
     "dev": "node --watch src/server.js",
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "migrate:create": "node-pg-migrate create --config-file migrations.config.mjs",
+    "migrate:up": "node-pg-migrate up --config-file migrations.config.mjs",
+    "migrate:down": "node-pg-migrate down --config-file migrations.config.mjs"
   },
   "dependencies": {
-    "express": "^5.3.0"
+    "express": "^5.3.0",
+    "node-pg-migrate": "^9.0.1",
+    "pg": "^8.23.1"
   }
 }
