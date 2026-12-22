@@ -3,13 +3,16 @@
     <img
       class="logo"
       src="../assets/logo.png"
-      alt="logo"
+      alt="Resto Pro logo"
     >
+
     <h1>Sign Up</h1>
 
     <div
-      v-if="errors.length > 0"
+      v-if="errors.length"
       class="error-container"
+      role="alert"
+      aria-live="assertive"
     >
       <p
         v-for="(error, index) in errors"
@@ -22,189 +25,249 @@
     <p
       v-if="successMessage"
       class="success-message"
+      role="status"
+      aria-live="polite"
     >
       {{ successMessage }}
     </p>
 
-    <form @submit.prevent="registerUser">
+    <form
+      novalidate
+      :aria-busy="isSubmitting"
+      @submit.prevent="registerUser"
+    >
       <div class="form-group">
         <label for="name">Name</label>
+
         <input
           id="name"
           v-model="name"
           type="text"
           placeholder="Enter your Name"
+          autocomplete="name"
+          required
+          :disabled="isSubmitting"
         >
       </div>
+
       <div class="form-group">
         <label for="email">Email</label>
+
         <input
           id="email"
           v-model="email"
           type="email"
           placeholder="Enter your Email"
+          autocomplete="email"
+          required
+          :disabled="isSubmitting"
         >
       </div>
+
       <div class="form-group">
         <label for="password">Password</label>
+
         <input
           id="password"
           v-model="password"
           type="password"
           placeholder="Enter your Password"
+          autocomplete="new-password"
+          required
+          :disabled="isSubmitting"
         >
+
+        <small class="field-hint">
+          Use 15–128 characters. Spaces and Unicode characters are allowed.
+        </small>
       </div>
+
       <div class="form-group">
         <label for="confirm-password">Confirm Password</label>
+
         <input
           id="confirm-password"
           v-model="confirmPassword"
           type="password"
           placeholder="Confirm your Password"
+          autocomplete="new-password"
+          required
+          :disabled="isSubmitting"
         >
+
         <p
-          v-if="confirm-password && passwordsMatch"
-          class="error-message"
+          v-if="confirmPassword.length > 0 && passwordsMatch"
+          class="match-message"
         >
           Passwords match
         </p>
+
         <p
-          v-else-if="confirm-password && !passwordsMatch"
+          v-else-if="confirmPassword.length > 0"
           class="error-message"
         >
           Passwords do not match
         </p>
       </div>
-      <button type="submit">
-        Create Account
+
+      <button
+        type="submit"
+        :disabled="isSubmitting"
+      >
+        {{ isSubmitting ? 'Creating account...' : 'Create Account' }}
       </button>
     </form>
 
-    <p>Already have an account? <a href="/signin">Sign In</a></p>
-
-    <div class="preview-container">
-      <h3>Registering User ...</h3>
-      <p>Name: {{ name }}</p>
-      <p>Email: {{ email }}</p>
-    </div>
+    <p>
+      Already have an account?
+      <a href="/signin">Sign In</a>
+    </p>
   </div>
 </template>
 
 <script>
+import { registerUser } from '../services/api.js';
+
 export default {
-    name: 'SignUp',
-    data() {
-        return {
-            name: '',
-            email: '',
-            password: '',
-            confirmPassword: '',
-            errors: [],
-            successMessage: ''
-        }
+  name: 'SignUp',
+
+  data() {
+    return {
+      name: '',
+      email: '',
+      password: '',
+      confirmPassword: '',
+      errors: [],
+      successMessage: '',
+      isSubmitting: false,
+    };
+  },
+
+  computed: {
+    passwordsMatch() {
+      return this.password === this.confirmPassword;
     },
-    computed: {
-        passwordsMatch() {
-            return this.password === this.confirmPassword;
-        }
+  },
+
+  methods: {
+    validateForm() {
+      const errors = [];
+
+      const normalizedName = this.name.trim();
+      const normalizedEmail = this.email.replace(/^ +| +$/g, '');
+
+      if (!normalizedName) {
+        errors.push('Name is required.');
+      } else if (normalizedName.length > 120) {
+        errors.push('Name must not exceed 120 characters.');
+      }
+
+      if (!normalizedEmail) {
+        errors.push('Email is required.');
+      } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+        errors.push('Please enter a valid email address.');
+      }
+
+      // Do not trim or normalize passwords.
+      const passwordLength = Array.from(this.password).length;
+
+      if (this.password.length === 0) {
+        errors.push('Password is required.');
+      } else if (passwordLength < 15) {
+        errors.push('Password must contain at least 15 characters.');
+      } else if (passwordLength > 128) {
+        errors.push('Password must not exceed 128 characters.');
+      }
+
+      if (
+        this.password.length > 0 &&
+        new TextEncoder().encode(this.password).length > 512
+      ) {
+        errors.push('Password must not exceed 512 UTF-8 bytes.');
+      }
+
+      if (this.confirmPassword.length === 0) {
+        errors.push('Please confirm your password.');
+      } else if (!this.passwordsMatch) {
+        errors.push('Passwords do not match.');
+      }
+
+      this.errors = errors;
+
+      return errors.length === 0;
     },
-    methods: {
-        async registerUser() {
-            // first validate form
-            if (!this.validateForm()) {
-                console.log("Validation failed. User not registered.");
-                return;
-            }
-            const emailExists = await this.checkEmailExists()
 
-            if (emailExists) {
-                this.errors.push('This email is already registered')
-                return
-            }
-            // clear previous messages
-            this.errors = [];
-            this.successMessage = '';
+    clearForm() {
+      this.name = '';
+      this.email = '';
+      this.password = '';
+      this.confirmPassword = '';
+    },
 
-            try {
-                // send registration data to JSON Server
-                const response = await fetch('http://localhost:3000/users', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({
-                        name: this.name,
-                        email: this.email,
-                        password: this.password
-                    })
-                })
-                // check whether the request succeeded
-                if (!response.ok) {
-                    throw new Error('Failed to register user');
-                }
-                // parse the response as JSON
-                const newUser = await response.json();
+    getRegistrationErrorMessage(error) {
+      switch (error?.code) {
+        case 'EMAIL_ALREADY_EXISTS':
+          return 'An account with this email already exists. Try signing in.';
 
-                console.log('Registered user: ', newUser)
-                // show success message
-                this.successMessage = 'Account created successfully!';
+        case 'VALIDATION_ERROR':
+          return 'The registration details are invalid. Check your name, email and password requirements.';
 
-                // clear ther form
-                this.name = ''
-                this.email = ''
-                this.password = ''
-                this.confirmPassword = ''
-            } catch (error) {
-                console.error('Registration error:', error)
-            this.errors.push('Something went wrong. Please try again.')
-            }
-        },
+        case 'PAYLOAD_TOO_LARGE':
+          return 'Your registration request is too large. Please review your entries.';
 
-        async checkEmailExists() {
-            try {
-                const response = await fetch(
-                    `http://localhost:3000/users?email=${encodeURIComponent(this.email)}`
-                )
+        case 'NETWORK_ERROR':
+          return error.message;
 
-                if (!response.ok) {
-                    throw new Error('Could not check email')
-                }
+        case 'INTERNAL_SERVER_ERROR':
+          return 'The server could not create your account. Please try again later.';
 
-                const users = await response.json()
+        default:
+          return error?.message ||
+            'Something went wrong. Please try again.';
+      }
+    },
 
-                return users.length > 0
+    async registerUser() {
+      // Prevent repeated submissions while a request is pending.
+      if (this.isSubmitting) {
+        return;
+      }
 
-            } catch (error) {
-                console.error('Email check failed:', error)
-                throw error
-            }
-        },
+      this.errors = [];
+      this.successMessage = '';
 
-        validateForm() {
-            this.errors = [];
-            if (!this.name.trim()) {
-                this.errors.push("Name is required");
-            }
-            if (!this.email.trim()) {
-                this.errors.push("Email is required");
-            } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.email)) {
-                this.errors.push("Please enter a valid email address");
-            }
-            if (!this.password.trim()) {
-                this.errors.push("Password is required");
-            } else if (this.password.length < 8) {
-                this.errors.push("Password must be at least 8 characters long");
-            }
-            if (!this.confirmPassword.trim()) {
-                this.errors.push("Please confirm your password");
-            } else if (this.password !== this.confirmPassword) {
-                this.errors.push("Passwords do not match");
-            }
-            return this.errors.length === 0;
+      if (!this.validateForm()) {
+        return;
+      }
+
+      this.isSubmitting = true;
+
+      try {
+        // Only send the three fields defined by the backend contract.
+        const result = await registerUser({
+          name: this.name.trim(),
+          email: this.email.replace(/^ +| +$/g, ''),
+          password: this.password,
+        });
+
+        if (!result?.data?.id) {
+          throw new Error('The server returned an incomplete registration response.');
         }
-    }
-}
 
+        this.clearForm();
+
+        this.successMessage =
+          'Account created successfully! You can now sign in.';
+      } catch (error) {
+        this.errors = [
+          this.getRegistrationErrorMessage(error),
+        ];
+      } finally {
+        this.isSubmitting = false;
+      }
+    },
+  },
+};
 </script>
 
 <style scoped>
@@ -216,32 +279,58 @@ export default {
     border-radius: 5px;
     box-shadow: 0 0 10px 0 rgba(0, 0, 0, 0.1);
     background-color: #fff;
-    height: 100vh;
+    min-height: 100vh;
+    box-sizing: border-box;
 }
+
 .logo {
     width: 100%;
     height: 100px;
     object-fit: contain;
 }
+
 label {
     display: block;
     margin-bottom: 5px;
 }
+
 .form-group {
     margin-bottom: 10px;
 }
+
 .form-group input {
     width: 100%;
     padding: 10px;
     border: 1px solid #ccc;
     border-radius: 5px;
+    box-sizing: border-box;
 }
+
+.field-hint {
+    display: block;
+    margin-top: 5px;
+    color: #666;
+    font-size: 12px;
+}
+
 button {
     width: 100%;
     padding: 10px;
     border: 1px solid #ccc;
     border-radius: 5px;
+    cursor: pointer;
 }
+
+button:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
+input:disabled {
+    background-color: #f5f5f5;
+    cursor: not-allowed;
+}
+
 .error-container {
     background-color: #ffe6e6;
     color: #cc0000;
@@ -254,6 +343,19 @@ button {
 .error-container p {
     margin: 5px 0;
 }
+
+.error-message {
+    color: #cc0000;
+    font-size: 13px;
+    margin-top: 5px;
+}
+
+.match-message {
+    color: #18743a;
+    font-size: 13px;
+    margin-top: 5px;
+}
+
 .success-message {
     background-color: #e1f7e7;
     color: #18743a;

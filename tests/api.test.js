@@ -1,0 +1,216 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  ApiError,
+  createApiClient,
+} from '../src/services/api.js';
+
+function createResponse(body, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    text: vi.fn().mockResolvedValue(JSON.stringify(body)),
+  };
+}
+
+describe('frontend API client', () => {
+  it('sends registration to the configured backend endpoint', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        data: {
+          id: 'generated-user-id',
+          name: 'Henry Saya',
+          email: 'henry@example.com',
+          created_at: '2026-12-22T12:00:00.000Z',
+        },
+      }, 201),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1/',
+      fetchImpl: fetchMock,
+    });
+
+    const user = {
+      name: 'Henry Saya',
+      email: 'henry@example.com',
+      password: 'a-long-passphrase-with-enough-length',
+    };
+
+    const result = await client.registerUser(user);
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    const [url, options] = fetchMock.mock.calls[0];
+
+    expect(url).toBe('/api/v1/auth/register');
+    expect(options.method).toBe('POST');
+    expect(options.credentials).toBe('include');
+
+    expect(options.headers).toEqual({
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    });
+
+    expect(JSON.parse(options.body)).toEqual(user);
+    expect(result.data.email).toBe('henry@example.com');
+  });
+
+  it('never sends password confirmation or extra fields', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({ data: { id: 'generated-user-id' } }, 201),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    await client.registerUser({
+      name: 'Test User',
+      email: 'test@example.com',
+      password: 'correct-password-value',
+      confirmPassword: 'correct-password-value',
+      rememberMe: true,
+    });
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+
+    expect(Object.keys(body).sort()).toEqual([
+      'email',
+      'name',
+      'password',
+    ]);
+
+    expect(body).not.toHaveProperty('confirmPassword');
+    expect(body).not.toHaveProperty('rememberMe');
+  });
+
+  it('converts backend validation errors into ApiError', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'The registration details are invalid.',
+        },
+      }, 400),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(client.registerUser({})).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 400,
+      code: 'VALIDATION_ERROR',
+    });
+  });
+
+  it('handles duplicate email responses', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        error: {
+          code: 'EMAIL_ALREADY_EXISTS',
+          message: 'An account with this email address already exists.',
+        },
+      }, 409),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(client.registerUser({})).rejects.toMatchObject({
+      status: 409,
+      code: 'EMAIL_ALREADY_EXISTS',
+    });
+  });
+
+  it('handles oversized registration responses', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        error: {
+          code: 'PAYLOAD_TOO_LARGE',
+          message: 'The request body exceeds the allowed size.',
+        },
+      }, 413),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(client.registerUser({})).rejects.toMatchObject({
+      status: 413,
+      code: 'PAYLOAD_TOO_LARGE',
+    });
+  });
+
+  it('handles unexpected backend failures', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        error: {
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'An unexpected server error occurred.',
+        },
+      }, 500),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(client.registerUser({})).rejects.toMatchObject({
+      status: 500,
+      code: 'INTERNAL_SERVER_ERROR',
+    });
+  });
+
+  it('handles network failures without exposing internal exceptions', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(
+      new TypeError('sensitive connection details'),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    let caughtError;
+
+    try {
+      await client.registerUser({});
+    } catch (error) {
+      caughtError = error;
+    }
+
+    expect(caughtError).toBeInstanceOf(ApiError);
+    expect(caughtError.code).toBe('NETWORK_ERROR');
+    expect(caughtError.status).toBeNull();
+    expect(caughtError.message).toContain('Unable to reach the server');
+    expect(caughtError.message).not.toContain('sensitive connection details');
+  });
+
+  it('rejects successful responses containing invalid JSON', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      text: vi.fn().mockResolvedValue('not-json'),
+    });
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(client.registerUser({})).rejects.toMatchObject({
+      code: 'INVALID_RESPONSE',
+      status: 201,
+    });
+  });
+});

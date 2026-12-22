@@ -1,0 +1,68 @@
+# Frontend API Configuration
+
+## API communication
+
+All frontend HTTP communication is centralized in:
+
+`src/services/api.js`
+
+The API client uses the browser's native Fetch API.
+No additional HTTP client dependency is required.
+
+## Registration endpoint
+
+Registration uses:
+
+`POST /api/v1/auth/register`
+
+The API client sends exactly three fields:
+
+- name
+- email
+- password
+
+Password confirmation is frontend-only and is never submitted.
+
+## Environment configuration
+
+Copy the root `.env.example` file to `.env`.
+
+`VITE_API_BASE_URL` controls the API base URL.
+
+Default: `/api/v1`
+
+Production deployments must configure the deployed backend API URL.
+
+## Development proxy
+
+Vite proxies requests beginning with `/api` to Express.
+
+`API_PROXY_TARGET` controls the development proxy destination.
+
+Default: `http://127.0.0.1:5000`
+
+The proxy destination is used by Vite and is not included in the
+frontend application bundle.
+
+## Running the application
+
+Start the backend from the backend directory using `npm run dev`.
+
+Start the frontend from the repository root using `npm run dev`.
+
+## Error handling
+
+The API client exposes `ApiError` with:
+
+- status: HTTP response status, when available.
+- code: backend error code or client network error code.
+- message: safe message suitable for displaying to the user.
+
+## Security
+
+- Passwords must never be logged.
+- Passwords must not be stored in browser storage.
+- Password confirmation must never be submitted.
+- Backend validation remains authoritative.
+- No separate duplicate-email lookup is performed.
+- Internal server exceptions must not be exposed.
