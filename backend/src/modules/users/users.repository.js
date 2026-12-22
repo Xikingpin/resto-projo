@@ -27,7 +27,7 @@ function normalizeEmail(email) {
     throw new TypeError('Email must be a string.');
   }
 
-  const normalized = email.trim().toLowerCase();
+  const normalized = email.replace(/^ +| +$/g, '').toLowerCase();
 
   if (!normalized) {
     throw new TypeError('Email is required.');
