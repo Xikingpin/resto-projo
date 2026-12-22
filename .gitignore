@@ -30,6 +30,7 @@ db.json
 .env.*
 !.env.example
 !.env.migrate.example
+!.env.test.example
 
 # Dependencies and build output
 node_modules/
