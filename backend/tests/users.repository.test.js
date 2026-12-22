@@ -6,7 +6,12 @@ import { after, before, beforeEach, test } from 'node:test';
 import { env } from '../src/config/env.js';
 import pool from '../src/database/pool.js';
 
-import { registerUser } from '../src/modules/auth/auth.service.js';
+import {
+  registerUser,
+  authenticateUser,
+  AuthenticationError,
+} from '../src/modules/auth/auth.service.js';
+import { findUserCredentialsByEmail } from '../src/modules/auth/auth.repository.js';
 
 import {
   createUser,
@@ -58,6 +63,99 @@ async function postRegistrationRequest(body) {
   }
 }
 
+async function requestApi(path, options = {}) {
+  const {
+    method = 'GET',
+    body,
+    cookie,
+    headers = {},
+  } = options;
+
+  const server = app.listen(0, '127.0.0.1');
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.once('listening', resolve);
+  });
+
+  const { port } = server.address();
+
+  try {
+    const requestHeaders = {
+      connection: 'close',
+      ...headers,
+    };
+
+    if (body !== undefined) {
+      requestHeaders['content-type'] = 'application/json';
+    }
+
+    if (cookie) {
+      requestHeaders.cookie = cookie;
+    }
+
+    const response = await fetch(
+      `http://127.0.0.1:${port}${path}`,
+      {
+        method,
+        headers: requestHeaders,
+        body: body === undefined
+          ? undefined
+          : typeof body === 'string'
+            ? body
+            : JSON.stringify(body),
+      },
+    );
+
+    const responseText = await response.text();
+    const setCookie = response.headers.get('set-cookie');
+
+    return {
+      status: response.status,
+      body: responseText ? JSON.parse(responseText) : null,
+      setCookie,
+      cookie: setCookie
+        ? setCookie.split(';', 1)[0]
+        : null,
+    };
+  } finally {
+    await new Promise((resolve, reject) => {
+      server.close((error) => {
+        if (error) {
+          reject(error);
+        } else {
+          resolve();
+        }
+      });
+    });
+  }
+}
+
+function sessionIdFromCookie(cookie) {
+  if (typeof cookie !== 'string') {
+    throw new TypeError('A session cookie is required.');
+  }
+
+  const separator = cookie.indexOf('=');
+
+  if (separator < 0) {
+    throw new Error('Invalid session cookie.');
+  }
+
+  const signedValue = decodeURIComponent(cookie.slice(separator + 1));
+
+  if (!signedValue.startsWith('s:')) {
+    throw new Error('The session cookie is not signed.');
+  }
+
+  const signatureSeparator = signedValue.lastIndexOf('.');
+
+  if (signatureSeparator <= 2) {
+    throw new Error('Invalid signed session identifier.');
+  }
+
+  return signedValue.slice(2, signatureSeparator);
+}
 // This is a format-only fixture for repository tests, not a real password hash.
 const TEST_PASSWORD_HASH = '$argon2id$test-only-fixture';
 
@@ -86,6 +184,7 @@ before(async () => {
 beforeEach(async () => {
   assert.equal(env.database.name, 'resto_projo_test');
 
+  await pool.query('DELETE FROM public.user_sessions');
   await pool.query('DELETE FROM public.users');
 });
 
@@ -103,6 +202,7 @@ after(async () => {
         rows[0].database === 'resto_projo_test' &&
         rows[0].user === 'resto_projo_app'
       ) {
+        await pool.query('DELETE FROM public.user_sessions');
         await pool.query('DELETE FROM public.users');
       }
     }
@@ -460,4 +560,328 @@ test('HTTP registration returns a generic 500 response without exposing internal
   } finally {
     pool.query = originalQuery;
   }
+});
+
+test('authentication lookup returns credentials for password verification only', async () => {
+  const createdUser = await createUser({
+    ...DEFAULT_USER,
+    email: 'AUTH-LOOKUP@example.com',
+  });
+
+  const credentials = await findUserCredentialsByEmail(
+    ' AUTH-LOOKUP@example.com ',
+  );
+
+  assert.ok(credentials);
+  assert.equal(credentials.id, createdUser.id);
+  assert.equal(credentials.email, 'auth-lookup@example.com');
+  assert.equal(credentials.password_hash, TEST_PASSWORD_HASH);
+
+  const safeUser = await findUserByEmail('auth-lookup@example.com');
+
+  assert.equal(Object.hasOwn(safeUser, 'password_hash'), false);
+});
+
+test('authentication lookup returns null for an unknown email', async () => {
+  const credentials = await findUserCredentialsByEmail(
+    'unknown@example.com',
+  );
+
+  assert.equal(credentials, null);
+});
+
+
+test('authenticates a registered user and returns only safe user fields', async () => {
+  await registerUser({
+    name: 'Login Test User',
+    email: 'login@example.com',
+    password: REGISTRATION_PASSWORD,
+  });
+
+  const user = await authenticateUser({
+    email: ' LOGIN@EXAMPLE.COM ',
+    password: REGISTRATION_PASSWORD,
+  });
+
+  assert.equal(user.name, 'Login Test User');
+  assert.equal(user.email, 'login@example.com');
+
+  assert.deepEqual(
+    Object.keys(user).sort(),
+    ['created_at', 'email', 'id', 'name'],
+  );
+
+  assert.equal(Object.hasOwn(user, 'password'), false);
+  assert.equal(Object.hasOwn(user, 'password_hash'), false);
+});
+
+test('unknown email and incorrect password produce identical authentication errors', async () => {
+  await registerUser({
+    name: 'Invalid Login Test',
+    email: 'invalid-login@example.com',
+    password: REGISTRATION_PASSWORD,
+  });
+
+  let unknownEmailError;
+  let wrongPasswordError;
+
+  try {
+    await authenticateUser({
+      email: 'unknown-login@example.com',
+      password: REGISTRATION_PASSWORD,
+    });
+  } catch (error) {
+    unknownEmailError = error;
+  }
+
+  try {
+    await authenticateUser({
+      email: 'invalid-login@example.com',
+      password: 'a-different-incorrect-password',
+    });
+  } catch (error) {
+    wrongPasswordError = error;
+  }
+
+  assert.ok(unknownEmailError instanceof AuthenticationError);
+  assert.ok(wrongPasswordError instanceof AuthenticationError);
+
+  assert.equal(unknownEmailError.code, 'INVALID_CREDENTIALS');
+  assert.equal(wrongPasswordError.code, 'INVALID_CREDENTIALS');
+
+  assert.equal(unknownEmailError.message, 'Email or password is incorrect.');
+  assert.equal(wrongPasswordError.message, 'Email or password is incorrect.');
+});
+
+
+test('HTTP login creates a persistent session and logout invalidates it', async () => {
+  await registerUser({
+    name: 'Session Lifecycle User',
+    email: 'session-lifecycle@example.com',
+    password: REGISTRATION_PASSWORD,
+  });
+
+  const login = await requestApi('/api/v1/auth/login', {
+    method: 'POST',
+    body: {
+      email: 'SESSION-LIFECYCLE@example.com',
+      password: REGISTRATION_PASSWORD,
+    },
+  });
+
+  assert.equal(login.status, 200);
+  assert.ok(login.cookie);
+  assert.match(login.setCookie, /HttpOnly/i);
+  assert.match(login.setCookie, /SameSite=Lax/i);
+  assert.match(login.setCookie, /Path=\//i);
+  assert.doesNotMatch(login.setCookie, /;\s*Secure/i);
+
+  assert.deepEqual(
+    Object.keys(login.body.data).sort(),
+    ['csrf_token', 'user'],
+  );
+
+  assert.equal(login.body.data.user.email, 'session-lifecycle@example.com');
+  assert.match(login.body.data.csrf_token, /^[a-f0-9]{64}$/);
+
+  const sessionId = sessionIdFromCookie(login.cookie);
+
+  const storedSession = await pool.query(
+    'SELECT sid FROM public.user_sessions WHERE sid = $1',
+    [sessionId],
+  );
+
+  assert.equal(storedSession.rowCount, 1);
+
+  // Use a separate HTTP server instance to prove that the session
+  // can be loaded from PostgreSQL rather than application memory.
+  const currentSession = await requestApi('/api/v1/auth/session', {
+    cookie: login.cookie,
+  });
+
+  assert.equal(currentSession.status, 200);
+  assert.equal(
+    currentSession.body.data.user.email,
+    'session-lifecycle@example.com',
+  );
+  assert.equal(
+    currentSession.body.data.csrf_token,
+    login.body.data.csrf_token,
+  );
+
+  // Missing or incorrect CSRF tokens must not log the user out.
+  const missingCsrf = await requestApi('/api/v1/auth/logout', {
+    method: 'POST',
+    cookie: login.cookie,
+    body: {},
+  });
+
+  assert.equal(missingCsrf.status, 403);
+  assert.equal(missingCsrf.body.error.code, 'CSRF_TOKEN_INVALID');
+
+  const incorrectCsrf = await requestApi('/api/v1/auth/logout', {
+    method: 'POST',
+    cookie: login.cookie,
+    headers: {
+      'x-csrf-token': 'f'.repeat(64),
+    },
+    body: {},
+  });
+
+  assert.equal(incorrectCsrf.status, 403);
+
+  // A correct token allows the server-side session to be destroyed.
+  const logout = await requestApi('/api/v1/auth/logout', {
+    method: 'POST',
+    cookie: login.cookie,
+    headers: {
+      'x-csrf-token': login.body.data.csrf_token,
+    },
+    body: {},
+  });
+
+  assert.equal(logout.status, 200);
+  assert.equal(logout.body.data.status, 'logged_out');
+
+  const deletedSession = await pool.query(
+    'SELECT sid FROM public.user_sessions WHERE sid = $1',
+    [sessionId],
+  );
+
+  assert.equal(deletedSession.rowCount, 0);
+
+  // The old cookie cannot establish another authenticated session.
+  const reuseAttempt = await requestApi('/api/v1/auth/session', {
+    cookie: login.cookie,
+  });
+
+  assert.equal(reuseAttempt.status, 401);
+  assert.equal(reuseAttempt.body.error.code, 'UNAUTHENTICATED');
+});
+
+test('HTTP login returns identical unauthorized responses for unknown emails and wrong passwords', async () => {
+  await registerUser({
+    name: 'Generic Error User',
+    email: 'generic-error@example.com',
+    password: REGISTRATION_PASSWORD,
+  });
+
+  const unknownEmail = await requestApi('/api/v1/auth/login', {
+    method: 'POST',
+    body: {
+      email: 'unknown-account@example.com',
+      password: REGISTRATION_PASSWORD,
+    },
+  });
+
+  const wrongPassword = await requestApi('/api/v1/auth/login', {
+    method: 'POST',
+    body: {
+      email: 'generic-error@example.com',
+      password: 'incorrect-password-value',
+    },
+  });
+
+  assert.equal(unknownEmail.status, 401);
+  assert.equal(wrongPassword.status, 401);
+  assert.deepEqual(unknownEmail.body, wrongPassword.body);
+
+  const invalidRequest = await requestApi('/api/v1/auth/login', {
+    method: 'POST',
+    body: {
+      email: 'not-an-email',
+      password: '',
+    },
+  });
+
+  assert.equal(invalidRequest.status, 400);
+  assert.equal(invalidRequest.body.error.code, 'VALIDATION_ERROR');
+});
+
+test('authenticated sessions are rejected and deleted after absolute expiration', async () => {
+  await registerUser({
+    name: 'Expired Session User',
+    email: 'expired-session@example.com',
+    password: REGISTRATION_PASSWORD,
+  });
+
+  const login = await requestApi('/api/v1/auth/login', {
+    method: 'POST',
+    body: {
+      email: 'expired-session@example.com',
+      password: REGISTRATION_PASSWORD,
+    },
+  });
+
+  assert.equal(login.status, 200);
+
+  const sessionId = sessionIdFromCookie(login.cookie);
+
+  // Simulate an absolute expiration without waiting eight hours.
+  const expiredSession = await pool.query(
+    `
+      UPDATE public.user_sessions
+      SET sess = jsonb_set(
+        sess::jsonb,
+        '{absoluteExpiresAt}',
+        to_jsonb($1::bigint),
+        true
+      )::json
+      WHERE sid = $2
+    `,
+    [Date.now() - 1000, sessionId],
+  );
+
+  assert.equal(expiredSession.rowCount, 1);
+
+  const result = await requestApi('/api/v1/auth/session', {
+    cookie: login.cookie,
+  });
+
+  assert.equal(result.status, 401);
+  assert.equal(result.body.error.code, 'UNAUTHENTICATED');
+
+  const storedSession = await pool.query(
+    'SELECT sid FROM public.user_sessions WHERE sid = $1',
+    [sessionId],
+  );
+
+  assert.equal(storedSession.rowCount, 0);
+});
+
+
+test('expired idle sessions are rejected by the API', async () => {
+  await registerUser({
+    name: 'Idle Expiration User',
+    email: 'idle-expiration@example.com',
+    password: REGISTRATION_PASSWORD,
+  });
+
+  const login = await requestApi('/api/v1/auth/login', {
+    method: 'POST',
+    body: {
+      email: 'idle-expiration@example.com',
+      password: REGISTRATION_PASSWORD,
+    },
+  });
+
+  assert.equal(login.status, 200);
+
+  const sessionId = sessionIdFromCookie(login.cookie);
+
+  const expired = await pool.query(
+    `UPDATE public.user_sessions
+     SET expire = NOW() - INTERVAL '1 second'
+     WHERE sid = $1`,
+    [sessionId],
+  );
+
+  assert.equal(expired.rowCount, 1);
+
+  const result = await requestApi('/api/v1/auth/session', {
+    cookie: login.cookie,
+  });
+
+  assert.equal(result.status, 401);
+  assert.equal(result.body.error.code, 'UNAUTHENTICATED');
 });
