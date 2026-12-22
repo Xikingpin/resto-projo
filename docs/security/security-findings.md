@@ -1,0 +1,956 @@
+# Resto Pro — Security Findings Register
+
+- **Project:** Resto Pro
+- **Related issue:** #27 — Application Security Baseline and Threat Model
+- **Architecture reference:** ADR-0001
+- **Assessment date:** 22 December 2026
+- **Assessment status:** Initial repository security assessment
+- **Assessment method:** Static source review, database privilege verification, dependency audit and architecture review.
+
+---
+
+## 1. Purpose
+
+This register records the security findings identified during the Issue #27 assessment.
+
+Each finding includes:
+
+- A unique identifier.
+- Severity.
+- Evidence and affected components.
+- Assessment classification.
+- Potential impact.
+- Recommended mitigation.
+- Related or proposed engineering work.
+- Verification requirements.
+
+The register distinguishes verified weaknesses from implementation gaps and future architectural risks.
+
+No penetration testing or external security certification was performed.
+
+## 2. Severity Classification
+
+Severity is qualitative and considers potential impact, likelihood, exposure and the current application context.
+
+| Severity | Meaning |
+|---|---|
+| Critical | A readily exploitable weakness could cause widespread compromise or loss of critical assets. |
+| High | A significant confidentiality, integrity or availability failure, or a mandatory first-release security blocker. |
+| Medium | A meaningful weakness or implementation gap requiring remediation before the affected functionality is exposed. |
+| Low | A hardening, monitoring, process or defense-in-depth improvement. |
+| Informational | An observation that does not currently establish a security weakness. |
+
+Severity does not imply a CVSS score.
+
+A finding's severity may change as deployment exposure and application functionality change.
+
+## 3. Finding Status Definitions
+
+| Status | Meaning |
+|---|---|
+| Verified weakness | Direct evidence exists in the inspected implementation. |
+| Implementation gap | An expected security control is not implemented in the inspected scope. |
+| Future risk | The threat becomes applicable when planned functionality is introduced. |
+| Environmental condition | Configuration is known, but actual environmental exposure has not been established. |
+| Unverified | Additional evidence is required before a conclusion can be made. |
+| Remediated | A corrective change has been implemented and verified. |
+
+## 4. Prioritized Findings Summary
+
+| ID | Finding | Severity | Classification |
+|---|---|---|---|
+| F-01 | Legacy registration sends passwords directly to JSON Server | Medium | Verified weakness |
+| F-02 | Legacy user directory exposes the complete user collection without authentication | Medium | Verified weakness |
+| F-03 | Legacy frontend logs returned user records | Medium | Verified weakness |
+| F-04 | Express backend listens on an unspecified network address | Medium | Environmental condition |
+| F-05 | Backend authentication and session management are not implemented | High | First-release implementation gap |
+| F-06 | Restaurant-level authorization is not implemented | High | Future implementation gap |
+| F-07 | HTTP security headers and cross-origin policy are not explicitly configured | Medium | Implementation gap |
+| F-08 | Backend automated testing is absent from GitHub Actions | Medium | Verified CI gap |
+| F-09 | Automated dependency auditing is absent from GitHub Actions | Low | Verified CI gap |
+| F-10 | Application and PostgreSQL email normalization are not fully equivalent | Medium | Verified integrity weakness |
+| F-11 | CSRF protection is not implemented for future cookie-authenticated operations | High | Future implementation gap |
+| F-12 | Registration and authentication abuse protection is not implemented | Medium | Future implementation gap |
+| F-13 | Legacy and future logging require stronger sensitive-data controls | Medium | Verified weakness / implementation gap |
+| F-14 | Backup protection and restoration procedures have not been assessed | Unverified | Unverified operational control |
+| F-15 | Explicit backend security middleware and endpoint validation are incomplete | Medium | Implementation gap |
+| F-16 | Backend request and concurrency limits require explicit security configuration | Medium | Implementation gap |
+
+Critical findings identified: None established by this assessment.
+
+## 5. Detailed Findings
+
+### F-01 — Legacy Registration Sends Passwords Directly to JSON Server
+
+**Severity:** Medium
+**Classification:** Verified weakness
+**Status:** Open
+
+**Evidence**
+
+File:
+
+`src/components/SignUp.vue`
+
+The registration component submits:
+
+```javascript
+body: JSON.stringify({
+    name: this.name,
+    email: this.email,
+    password: this.password
+})
+```
+
+The component sends this request directly to:
+
+`http://localhost:3000/users`
+
+No password-hashing operation exists in this registration flow.
+
+The local `db.json` contains two user records with a `password` property. The actual values and their encoding were not inspected.
+
+**Impact**
+
+The legacy registration flow sends the supplied password to a development JSON Server and stores a password property in its local data model.
+
+If this service or its data is exposed beyond the intended development environment, credentials could be disclosed.
+
+Password reuse could increase the impact of such exposure.
+
+**Recommended mitigation**
+
+- Replace the JSON Server registration flow with the approved Express registration endpoint.
+- Hash passwords with Argon2id before database persistence.
+- Never send plaintext passwords to JSON Server.
+- Assess existing legacy records and determine whether any credentials require invalidation.
+- Retire JSON Server after frontend migration.
+
+**Related work**
+
+- Issue #9 — Secure User Registration API.
+- Issue #11 — Connect Registration Form to User Registration API.
+- Proposed follow-up — Retire Legacy JSON Server Infrastructure.
+
+**Verification**
+
+- Confirm registration no longer sends passwords to JSON Server.
+- Confirm stored user credentials are Argon2id hashes.
+- Confirm legacy data is handled safely.
+- Confirm JSON Server is no longer needed by application functionality.
+
+### F-02 — Unauthenticated Legacy User Directory
+
+**Severity:** Medium
+**Classification:** Verified weakness
+**Status:** Open
+
+**Evidence**
+
+Files:
+
+- `src/components/UsersList.vue`
+- `src/router/index.js`
+
+The UsersList component performs:
+
+```javascript
+fetch('http://localhost:3000/users')
+```
+
+The current Vue route does not enforce authentication or authorization.
+
+The entire returned user collection is assigned to the component.
+
+The local JSON Server API has no application authentication layer.
+
+**Impact**
+
+A local user or process able to access the development service can retrieve the user collection without application-level authentication.
+
+The current route does not demonstrate that access is restricted to authorized users.
+
+The JSON Server default host is localhost, so public or LAN exposure has not been established.
+
+**Recommended mitigation**
+
+- Remove direct JSON Server access.
+- Replace the user listing functionality with appropriate backend endpoints.
+- Enforce authorization on the backend.
+- Restrict user information to the minimum data required by each operation.
+- Do not expose a public global user directory.
+
+**Related work**
+
+- Issue #13 — Global Authentication State and Protected Routes.
+- Issue #18 — Membership-Based Restaurant Management API.
+- Proposed follow-up — Legacy JSON Server Retirement.
+
+**Verification**
+
+Unauthenticated requests must not retrieve protected user records.
+
+### F-03 — Sensitive User Records Logged by the Frontend
+
+**Severity:** Medium
+**Classification:** Verified weakness
+**Status:** Open
+
+**Evidence**
+
+`src/components/SignUp.vue`:
+
+```javascript
+console.log('Registered user: ', newUser)
+```
+
+`src/components/UsersList.vue`:
+
+```javascript
+console.log(this.users)
+```
+
+The legacy response and collection may contain the `password` property present in the JSON Server data model.
+
+The browser console logging therefore creates a path for sensitive credential-field exposure.
+
+The actual stored credential values were not inspected.
+
+**Impact**
+
+Sensitive account information may remain accessible through browser developer tools, debugging sessions, screenshots or collected diagnostic output.
+
+**Recommended mitigation**
+
+- Remove full user-object logging.
+- Never log passwords or password hashes.
+- Use structured logging with explicit redaction.
+- Avoid logging full HTTP request and response bodies.
+- Review production frontend logging.
+
+**Related work**
+
+- Issue #9 — Secure User Registration API.
+- Issue #11 — Registration Frontend Integration.
+- Proposed follow-up — Frontend Sensitive Logging Cleanup.
+
+**Verification**
+
+Automated tests or source inspection must establish that sensitive values are excluded from browser and application logs.
+
+### F-04 — Express Server Uses an Unspecified Network Binding
+
+**Severity:** Medium
+**Classification:** Environmental condition
+**Status:** Open
+
+**Evidence**
+
+File:
+
+`backend/src/server.js`
+
+Current implementation:
+
+```javascript
+const server = app.listen(env.port, () => {
+  console.log(`Resto Pro backend listening on port ${env.port}`);
+});
+```
+
+No hostname or explicit network interface is supplied.
+
+Node.js 26 documentation states that omitting the host causes the server to listen on the unspecified IPv6 address (`::`) or unspecified IPv4 address (`0.0.0.0`) depending on platform configuration.
+
+**Impact**
+
+The backend may accept connections through network interfaces beyond localhost.
+
+Actual reachability depends on the operating system, firewall and network environment.
+
+External network exposure was not tested during this assessment.
+
+**Recommended mitigation**
+
+- Introduce an explicit host configuration.
+- Bind development instances to loopback by default.
+- Document the intended production bind address.
+- Restrict network ingress through the deployment environment.
+- Do not assume an application listener is private merely because it runs locally during development.
+
+**Related work**
+
+Proposed follow-up — Configure Explicit Backend Network Binding.
+
+**Verification**
+
+Inspect the actual listener address and verify the expected binding in development and production configurations.
+
+### F-05 — Authentication and Session Management Are Not Yet Implemented
+
+**Severity:** High before first production release
+**Classification:** Implementation gap
+**Status:** Open
+
+**Evidence**
+
+The inspected backend contains:
+
+- Application startup.
+- Database connection pooling.
+- User repository.
+- Operational health endpoints.
+
+No login endpoint, session middleware, session store, session validation or logout implementation was present in the inspected source.
+
+**Impact**
+
+The application cannot yet establish or validate authenticated user identities through the intended backend session architecture.
+
+Authenticated features cannot safely be released until this foundation exists.
+
+**Recommended mitigation**
+
+Follow ADR-0001:
+
+- Implement password verification using Argon2id.
+- Use server-side sessions.
+- Use PostgreSQL-backed session persistence.
+- Configure secure browser cookies.
+- Regenerate sessions after authentication.
+- Enforce idle and absolute expiration.
+- Invalidate sessions on logout and appropriate account changes.
+
+**Related work**
+
+- Issue #10 — Login and Authenticated Session Lifecycle.
+- Issue #13 — Global Authentication State and Protected Routes.
+- Issue #25 — End-to-End Authentication Tests.
+
+**Verification**
+
+Test the complete login, session restoration, expiration, rotation and logout lifecycle.
+
+### F-06 — Restaurant-Level Authorization Is Not Implemented
+
+**Severity:** High before restaurant APIs are released
+**Classification:** Future implementation gap
+**Status:** Open
+
+**Evidence**
+
+ADR-0001 specifies multiple restaurants per user and multiple users per restaurant.
+
+The initial backend currently has no restaurant or membership modules.
+
+No restaurant-level authorization mechanism was found in the inspected backend.
+
+**Impact**
+
+Without explicit authorization, future restaurant endpoints could permit:
+
+- Unauthorized restaurant access.
+- Cross-restaurant data exposure.
+- Unauthorized changes to membership roles.
+- Owner-only operations by staff.
+- Insecure direct object reference attacks.
+
+No such exploitable restaurant API was present in the inspected implementation.
+
+**Recommended mitigation**
+
+- Establish restaurant membership relationships.
+- Define the role-to-permission matrix.
+- Enforce membership checks on the backend.
+- Apply deny-by-default authorization.
+- Verify ownership and access for every requested resource.
+- Test cross-restaurant access.
+
+**Related work**
+
+- Issue #16 — Restaurant, Membership and Role Architecture.
+- Issue #18 — Membership-Based Restaurant Management API.
+- Issue #25 — End-to-End Authentication Journey Tests.
+
+**Verification**
+
+Integration tests must attempt cross-user and cross-restaurant access and confirm unauthorized operations are denied.
+
+### F-07 — HTTP Security Headers and Cross-Origin Policy Are Not Explicitly Configured
+
+**Severity:** Medium
+**Classification:** Implementation gap
+**Status:** Open
+
+**Evidence**
+
+File:
+
+`backend/src/app.js`
+
+The backend currently configures Express JSON parsing and operational health endpoints.
+
+No explicit CORS or security-header middleware appears in the inspected source.
+
+Local HTTP responses included:
+
+`X-Powered-By: Express`
+
+This confirms the default framework-identification header is currently exposed.
+
+**Impact**
+
+The application does not yet define an explicit browser-facing HTTP security-header policy or a documented cross-origin access policy.
+
+The current absence of CORS middleware does not mean that arbitrary origins are permitted. Same-origin deployments may not require CORS at all.
+
+**Recommended mitigation**
+
+- Disable `X-Powered-By`.
+- Evaluate and configure Helmet or equivalent security-header middleware.
+- Define appropriate frontend and API Content Security Policy responsibilities.
+- Configure CORS only for documented trusted origins if cross-origin requests are required.
+- Do not use permissive wildcard origins with credentialed requests.
+- Configure appropriate cache and content-type headers.
+
+**Related work**
+
+Proposed follow-up — Implement Backend Security Headers and Cross-Origin Policy.
+
+**Verification**
+
+Test HTTP response headers and permitted, rejected and credentialed cross-origin requests.
+
+### F-08 — Backend Automated Testing Is Missing from GitHub Actions
+
+**Severity:** Medium
+**Classification:** Verified CI gap
+**Status:** Open
+
+**Evidence**
+
+File:
+
+`.github/workflows/ci.yml`
+
+The current workflow:
+
+- Checks out the repository.
+- Installs root dependencies.
+- Runs root ESLint.
+- Builds the Vue frontend.
+
+It does not:
+
+- Install backend dependencies independently.
+- Execute backend automated tests.
+- Start an isolated PostgreSQL test service.
+- Run backend database integration tests.
+
+**Impact**
+
+Backend regressions may be merged without CI executing the backend test suite.
+
+Local success does not establish that backend checks run on pull requests.
+
+**Recommended mitigation**
+
+Extend GitHub Actions to:
+
+1. Install root dependencies.
+2. Install backend dependencies using `backend/package-lock.json`.
+3. Provision an isolated PostgreSQL test service.
+4. Apply database migrations.
+5. Execute backend integration tests.
+6. Run frontend linting and build checks.
+
+**Related work**
+
+Proposed follow-up — Add Backend PostgreSQL Integration Tests to CI.
+
+**Verification**
+
+A pull request must demonstrate successful backend installation, migration and test execution.
+
+### F-09 — Automated Dependency Auditing Is Not Configured in CI
+
+**Severity:** Low
+**Classification:** Verified CI gap
+**Status:** Open
+
+**Evidence**
+
+The current GitHub Actions workflow does not run `npm audit` or another dependency security scanning step.
+
+Local checks on 22 December 2026 reported:
+
+- Frontend: zero known vulnerabilities.
+- Backend: zero known vulnerabilities.
+
+**Impact**
+
+New dependency advisories may not be identified automatically during future dependency changes.
+
+**Recommended mitigation**
+
+- Introduce automated dependency vulnerability checks.
+- Review audit results in pull requests.
+- Define a process for handling severe advisories.
+- Avoid blindly applying forced dependency upgrades.
+- Review GitHub dependency alerts and lockfile changes.
+
+**Related work**
+
+Proposed follow-up — Add Automated Dependency Security Checks to CI.
+
+**Verification**
+
+Confirm automated scanning runs against both frontend and backend dependency lockfiles.
+
+### F-10 — Application and Database Email Normalization Differ
+
+**Severity:** Medium
+**Classification:** Verified integrity weakness
+**Status:** Open
+
+**Evidence**
+
+Application repository:
+
+`backend/src/modules/users/users.repository.js`
+
+```javascript
+email.trim().toLowerCase()
+```
+
+Database migration:
+
+`backend/migrations/1797933640387_create-users.js`
+
+```sql
+CHECK (email = LOWER(BTRIM(email)))
+```
+
+JavaScript `trim()` removes whitespace defined by ECMAScript, including whitespace and line terminators.
+
+PostgreSQL's default `BTRIM()` uses ordinary spaces as its default trimming character.
+
+The two operations are therefore not fully equivalent.
+
+**Impact**
+
+The repository and database do not implement exactly the same normalization contract.
+
+Direct SQL inserts or future database integrations may accept values that the repository would normalize differently.
+
+This weakens the guarantee that every database write uses one canonical representation.
+
+**Recommended mitigation**
+
+- Define an explicit normalization contract.
+- Align PostgreSQL validation with the agreed contract.
+- Add regression tests for tabs, line breaks and relevant Unicode whitespace.
+- Introduce a new reversible migration.
+- Do not rewrite the already-merged Issue #8 migration.
+
+**Related work**
+
+Proposed follow-up — Align User Name and Email Normalization Across Application and Database.
+
+**Verification**
+
+Direct PostgreSQL insertion tests and repository tests must establish equivalent behaviour.
+
+### F-11 — CSRF Protection Is Not Implemented for Future Cookie-Authenticated Operations
+
+**Severity:** High before authenticated state-changing functionality is released
+**Classification:** Future implementation gap
+**Status:** Open
+
+**Evidence**
+
+ADR-0001 selects browser cookies with server-side sessions.
+
+The current backend has no implemented authenticated session or CSRF middleware.
+
+**Impact**
+
+When browser authentication uses automatically attached cookies, malicious cross-site requests could attempt state-changing operations.
+
+No current authenticated business operation was identified as exploitable during this inspection.
+
+**Recommended mitigation**
+
+- Adopt an appropriate CSRF token strategy.
+- Validate request Origin where applicable.
+- Configure SameSite cookie attributes explicitly.
+- Protect state-changing operations.
+- Do not treat CORS alone as CSRF protection.
+
+**Related work**
+
+- Issue #10 — Login and Session Lifecycle.
+- Issue #13 — Global Authentication State.
+- Proposed follow-up — Implement CSRF Protection for Cookie-Authenticated APIs.
+
+**Verification**
+
+Test valid tokens, invalid tokens, missing tokens and cross-origin state-changing requests.
+
+### F-12 — Registration and Authentication Abuse Protection Is Not Implemented
+
+**Severity:** Medium before public exposure
+**Classification:** Future implementation gap
+**Status:** Open
+
+**Evidence**
+
+The inspected backend does not expose registration or login API endpoints.
+
+No application-level rate-limiting middleware was present.
+
+Issue #28 already tracks authentication rate limiting and abuse protection.
+
+**Impact**
+
+Future public authentication endpoints could be abused through:
+
+- Automated registration.
+- Password guessing.
+- Credential stuffing.
+- Excessive requests.
+- Resource exhaustion through expensive password-hashing operations.
+
+These attacks are not currently demonstrated against a production authentication API.
+
+**Recommended mitigation**
+
+- Implement registration and authentication rate limits.
+- Control concurrent password-hashing work.
+- Monitor abusive request patterns.
+- Return appropriate HTTP 429 responses.
+- Avoid easily triggered account-lockout denial of service.
+- Coordinate rate-limit state across application instances.
+
+**Related work**
+
+- Issue #9 — Registration API.
+- Issue #10 — Login and Session Lifecycle.
+- Issue #28 — Authentication Rate Limiting and Abuse Protection.
+
+**Verification**
+
+Automated tests must exercise rate limits and concurrent abuse scenarios.
+
+### F-13 — Logging Requires Stronger Sensitive-Data Controls
+
+**Severity:** Medium
+**Classification:** Verified weakness and future implementation gap
+**Status:** Open
+
+**Evidence**
+
+Legacy frontend components log user responses and complete user collections.
+
+The backend currently has only limited operational logging.
+
+No centralized structured application logging and redaction policy has been implemented.
+
+**Impact**
+
+Sensitive information could be retained in browser console output, debugging sessions or future server logs.
+
+**Recommended mitigation**
+
+- Define structured logging conventions.
+- Redact credentials and session identifiers.
+- Exclude password request bodies.
+- Avoid full user-object logging.
+- Record security events without sensitive values.
+- Sanitize untrusted log fields to prevent log injection.
+
+**Related work**
+
+- Issue #9 — Registration API.
+- Issue #10 — Authentication and Session Lifecycle.
+- Proposed follow-up — Introduce Structured Redacted Security Logging.
+- Issue #11 — Legacy Registration Frontend Integration.
+
+**Verification**
+
+Logging tests must establish that plaintext passwords, hashes, session IDs and database credentials cannot appear in captured logs.
+
+### F-14 — Backup and Restoration Security Controls Remain Unverified
+
+**Severity:** Unverified
+**Classification:** Unverified operational control
+**Status:** Requires further assessment
+
+**Evidence**
+
+This assessment examined database roles, migration configuration and local test isolation.
+
+It did not inspect production backup jobs, backup storage, encryption or restoration procedures.
+
+**Impact**
+
+If backups are exposed or unavailable, confidentiality and availability of user and restaurant data may be affected.
+
+The existence or absence of suitable production backup controls has not been established.
+
+**Recommended mitigation**
+
+- Document backup ownership.
+- Define backup retention.
+- Encrypt backups at rest and in transit.
+- Restrict backup access.
+- Test restoration.
+- Define recovery objectives.
+
+**Related work**
+
+Proposed follow-up — Define Production Backup and Recovery Controls.
+
+**Verification**
+
+Review backup configuration and perform an authorized restoration test.
+
+### F-15 — Backend Security Middleware and Endpoint Validation Are Incomplete
+
+**Severity:** Medium before business API exposure
+**Classification:** Implementation gap
+**Status:** Open
+
+**Evidence**
+
+The current backend has:
+
+- Express JSON parsing.
+- Operational health endpoints.
+- Database readiness checking.
+
+No dedicated request-validation middleware or business API error-handling middleware was identified in the inspected source.
+
+Zod 4 is selected in ADR-0001 but is not yet installed in the backend dependency manifest.
+
+**Impact**
+
+Future API endpoints could be implemented without a consistent validation and error-handling boundary.
+
+Relying exclusively on frontend validation would allow arbitrary direct requests to bypass expected input rules.
+
+The current API has no production business registration endpoint.
+
+**Recommended mitigation**
+
+- Add Zod 4.
+- Introduce a reusable request-validation middleware.
+- Define schemas at module boundaries.
+- Establish a centralized API error handler.
+- Return consistent error envelopes.
+- Reject unexpected request fields where appropriate.
+- Ensure internal errors do not leak implementation details.
+
+**Related work**
+
+- Issue #9 — Secure Registration API.
+- Proposed follow-up — Establish Backend Validation and Error-Handling Middleware.
+
+**Verification**
+
+Test missing fields, invalid types, unexpected fields, malformed JSON and internal error responses.
+
+### F-16 — Explicit Request and Resource Limits Require Further Configuration
+
+**Severity:** Medium
+**Classification:** Implementation gap
+**Status:** Open
+
+**Evidence**
+
+File:
+
+`backend/src/app.js`
+
+The application registers:
+
+```javascript
+app.use(express.json());
+```
+
+No custom JSON body-size limit or application-level resource-concurrency policy is configured in the inspected code.
+
+Express JSON parsing has a framework default body-size limit; therefore, this finding does not assert that the current parser accepts unlimited request bodies.
+
+**Impact**
+
+The default parser limit may be broader than required by the small business API payloads.
+
+Future password hashing and expensive operations may also consume significant CPU and memory when submitted concurrently.
+
+**Recommended mitigation**
+
+- Explicitly configure endpoint-appropriate body-size limits.
+- Return HTTP 413 for oversized requests.
+- Require documented content types.
+- Bound concurrent password-hashing operations.
+- Apply rate limiting to abuse-sensitive endpoints.
+- Avoid allowing clients to control resource-intensive processing parameters.
+
+**Related work**
+
+- Issue #9 — Registration API.
+- Issue #28 — Rate Limiting and Abuse Protection.
+- Proposed follow-up — Define API Request and Resource Limits.
+
+**Verification**
+
+Test oversized payloads, unsupported content types and concurrent expensive requests.
+
+## 6. Positive Security Controls Verified
+
+Not every assessment observation is a weakness.
+
+The following controls have supporting evidence.
+
+| Control | Evidence | Status |
+|---|---|---|
+| Application and migration credential separation | Separate `.env` and `.env.migrate` configuration | Verified |
+| Private environment file exclusion | Git ignore inspection | Verified |
+| JSON local database exclusion | `db.json` ignored by Git | Verified |
+| No inspected private environment files in available Git history | `git ls-files` and `git log --all` | Verified within inspected repository history |
+| PostgreSQL application role restrictions | Database privilege queries | Verified |
+| Application role cannot create public tables | `has_schema_privilege` result | Verified |
+| Application role cannot truncate users | `has_table_privilege` result | Verified |
+| Application role cannot access migration schema | Privilege query | Verified |
+| Parameterized repository SQL | Source inspection | Verified |
+| Password hash excluded from ordinary user records | Repository and integration tests | Verified |
+| User email uniqueness | PostgreSQL constraint and integration tests | Verified |
+| Test database isolation | Environment and connection identity assertions | Verified |
+| Test data cleanup | PostgreSQL user count after testing | Verified |
+| Dependency advisory snapshot | Frontend and backend `npm audit` | Zero known vulnerabilities |
+| Migration lifecycle | Actual UP, DOWN and reapplication | Verified |
+| Vue production build | Vite production build | Passed |
+| Root linting | ESLint | Passed |
+
+## 7. Important Assessment Qualifications
+
+### 7.1 Legacy Password Values
+
+The local `db.json` record structure includes a `password` property.
+
+The actual password values were deliberately not inspected or reproduced.
+
+The frontend submits registration passwords without an Argon2id hashing operation in the observed legacy flow.
+
+The assessment therefore identifies a verified unsafe credential-handling path without asserting the encoding of the two existing credential values.
+
+### 7.2 Network Exposure
+
+Vite and JSON Server report localhost as their default host.
+
+The Express backend does not explicitly supply a host to `server.listen()`.
+
+This confirms a configuration condition, not successful external access.
+
+Actual network reachability requires environmental verification.
+
+### 7.3 Migration Account Password Verification
+
+Migration operations successfully authenticated through the configured `.env.migrate` file.
+
+A separate manually entered password attempt failed authentication.
+
+The discrepancy remains an operational verification item, not an established security vulnerability.
+
+### 7.4 Dependency Auditing
+
+Both npm dependency audits reported zero vulnerabilities on 22 December 2026.
+
+This does not establish the absence of unknown vulnerabilities, malicious packages or unsafe application behaviour.
+
+### 7.5 Penetration Testing
+
+No formal penetration testing, external vulnerability assessment or security certification was performed.
+
+## 8. Recommended Engineering Work
+
+The following mapping converts findings into implementable backlog work.
+
+| Recommended work | Related issue | Priority |
+|---|---|---|
+| Secure registration and password hashing | #9 | High |
+| Login and session management | #10 | High |
+| Connect frontend registration | #11 | High |
+| Global authentication state and protected routes | #13 | High |
+| Restaurant membership and role architecture | #16 | High |
+| Membership-based restaurant API | #18 | High |
+| Authentication end-to-end testing | #25 | High |
+| Authentication rate limiting and abuse protection | #28 | High |
+| Backend security headers and CORS middleware | Proposed new issue | High before release |
+| CSRF protection for cookie-authenticated APIs | Proposed new issue | High before authenticated release |
+| Backend integration testing in GitHub Actions | Proposed new issue | High |
+| Legacy JSON Server retirement | Proposed new issue | Medium |
+| Cross-layer whitespace normalization migration | Proposed new issue | Medium |
+| Explicit Express host binding | Proposed new issue | Medium |
+| Structured redacted logging | Proposed new issue | Medium |
+| API body-size and resource limits | Proposed new issue | Medium |
+| Automated dependency auditing in CI | Proposed new issue | Low |
+| Production backup and recovery procedures | Proposed new issue | High before production data |
+| Migrator credential operational verification | Existing database operations | Low |
+
+The word "proposed" means these issues have not yet been created.
+
+## 9. Finding Closure Criteria
+
+A finding may only be marked remediated when:
+
+1. The corrective change has been implemented.
+2. The change has been reviewed.
+3. Relevant automated tests pass.
+4. Required security behaviour has been verified.
+5. The implementation has been merged.
+6. Relevant documentation has been updated.
+
+A documentation-only change does not constitute remediation of an application vulnerability.
+
+Findings must be reassessed when architecture, deployment exposure or application functionality changes.
+
+## 10. References
+
+Internal:
+
+- `docs/architecture/0001-backend-architecture.md`
+- `docs/database/users.md`
+- `docs/security/threat-model.md`
+- `docs/security/security-baseline.md`
+
+External:
+
+- OWASP Password Storage Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
+- OWASP Authentication Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html
+- OWASP Session Management Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
+- OWASP Authorization Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html
+- OWASP REST Security Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html
+- OWASP CSRF Prevention Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html
+- OWASP Logging Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
+- Node.js Network API: https://nodejs.org/api/net.html
+- Vite Server Options: https://vite.dev/config/server-options
+
+---
+
+## Assessment Completion
+
+- [x] Security findings identified.
+- [x] Severity definitions documented.
+- [x] Verified weaknesses distinguished from future implementation gaps.
+- [x] Evidence paths and affected components recorded.
+- [x] Potential impacts assessed.
+- [x] Recommended mitigations documented.
+- [x] Existing engineering work mapped.
+- [x] Additional work identified without falsely claiming issues were created.
+- [x] Positive security controls documented.
+- [x] Assessment limitations disclosed.
+- [ ] Maintainer review completed.
+- [ ] Recommended remediation issues created or linked.
+- [ ] Security baseline approved.
