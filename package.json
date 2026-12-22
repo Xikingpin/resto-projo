@@ -2,6 +2,9 @@
   "name": "resto-projo",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=26.15.1 <27"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -27,5 +30,8 @@
     "> 1%",
     "last 2 versions",
     "not dead"
-  ]
+  ],
+  "allowScripts": {
+    "core-js": false
+  }
 }
