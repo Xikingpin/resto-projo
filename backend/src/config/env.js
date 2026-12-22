@@ -46,6 +46,34 @@ if (!['development', 'test', 'production'].includes(nodeEnv)) {
   );
 }
 
+const sessionSecret = requiredString('SESSION_SECRET');
+
+if (!/^[a-f0-9]{128}$/i.test(sessionSecret)) {
+  throw new Error(
+    'SESSION_SECRET must contain 64 random bytes encoded as 128 hexadecimal characters.',
+  );
+}
+
+const sessionIdleTimeoutMs = integerVariable(
+  'SESSION_IDLE_TIMEOUT_MS',
+  1800000,
+  60000,
+  86400000,
+);
+
+const sessionAbsoluteTimeoutMs = integerVariable(
+  'SESSION_ABSOLUTE_TIMEOUT_MS',
+  28800000,
+  300000,
+  604800000,
+);
+
+if (sessionAbsoluteTimeoutMs < sessionIdleTimeoutMs) {
+  throw new Error(
+    'SESSION_ABSOLUTE_TIMEOUT_MS must not be shorter than SESSION_IDLE_TIMEOUT_MS.',
+  );
+}
+
 export const env = Object.freeze({
   nodeEnv,
 
@@ -76,5 +104,15 @@ export const env = Object.freeze({
         60000,
       ),
     }),
+  }),
+
+  session: Object.freeze({
+    secret: sessionSecret,
+    cookieName: nodeEnv === 'production'
+      ? '__Host-resto.sid'
+      : 'resto.sid',
+    secureCookies: nodeEnv === 'production',
+    idleTimeoutMs: sessionIdleTimeoutMs,
+    absoluteTimeoutMs: sessionAbsoluteTimeoutMs,
   }),
 });

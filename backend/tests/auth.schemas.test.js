@@ -1,6 +1,6 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { registrationSchema } from '../src/modules/auth/auth.schemas.js';
+import { registrationSchema, loginSchema } from '../src/modules/auth/auth.schemas.js';
 
 const validRegistration = {
   name: 'Henry Saya',
@@ -132,6 +132,58 @@ test('rejects an empty name', () => {
   const result = registrationSchema.safeParse({
     ...validRegistration,
     name: '   ',
+  });
+
+  assert.equal(result.success, false);
+});
+
+
+const validLogin = {
+  email: 'henry@example.com',
+  password: 'correct horse battery staple 123',
+};
+
+test('accepts valid login data', () => {
+  const result = loginSchema.safeParse(validLogin);
+
+  assert.equal(result.success, true);
+  assert.deepEqual(result.data, validLogin);
+});
+
+test('normalizes email during login validation', () => {
+  const result = loginSchema.safeParse({
+    ...validLogin,
+    email: '  HENRY@EXAMPLE.COM  ',
+  });
+
+  assert.equal(result.success, true);
+  assert.equal(result.data.email, 'henry@example.com');
+});
+
+test('allows an existing password shorter than the registration minimum', () => {
+  const result = loginSchema.safeParse({
+    email: 'henry@example.com',
+    password: 'short-existing',
+  });
+
+  assert.equal(result.success, true);
+});
+
+test('rejects empty and oversized login passwords', () => {
+  for (const password of ['', 'x'.repeat(129)]) {
+    const result = loginSchema.safeParse({
+      ...validLogin,
+      password,
+    });
+
+    assert.equal(result.success, false);
+  }
+});
+
+test('rejects unknown login request fields', () => {
+  const result = loginSchema.safeParse({
+    ...validLogin,
+    rememberMe: true,
   });
 
   assert.equal(result.success, false);

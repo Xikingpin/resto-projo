@@ -1,4 +1,5 @@
-﻿import express from 'express';
+import express from 'express';
+import { sessionMiddleware } from './modules/auth/session.middleware.js';
 import pool from './database/pool.js';
 import authRouter from './modules/auth/auth.routes.js';
 
@@ -6,6 +7,9 @@ const app = express();
 
 // Limit JSON request bodies to 16 KiB.
 app.use(express.json({ limit: '16kb' }));
+
+// Persistent server-side authentication sessions.
+app.use(sessionMiddleware);
 
 // Authentication API.
 app.use('/api/v1/auth', authRouter);
