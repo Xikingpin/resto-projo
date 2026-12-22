@@ -1,10 +1,14 @@
-import express from 'express';
+﻿import express from 'express';
 import pool from './database/pool.js';
+import authRouter from './modules/auth/auth.routes.js';
 
 const app = express();
 
-// Parse incoming JSON request bodies.
-app.use(express.json());
+// Limit JSON request bodies to 16 KiB.
+app.use(express.json({ limit: '16kb' }));
+
+// Authentication API.
+app.use('/api/v1/auth', authRouter);
 
 // Liveness: confirms the HTTP application is running.
 app.get('/health/live', (req, res) => {
@@ -39,6 +43,38 @@ app.get('/health', async (req, res) => {
       },
     });
   }
+});
+
+// Centralized error handler. Keep this after all routes.
+app.use((error, req, res, next) => {
+  if (res.headersSent) {
+    return next(error);
+  }
+
+  if (error.type === 'entity.too.large') {
+    return res.status(413).json({
+      error: {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'The request body exceeds the allowed size.',
+      },
+    });
+  }
+
+  if (error.type === 'entity.parse.failed') {
+    return res.status(400).json({
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'The request body contains invalid JSON.',
+      },
+    });
+  }
+
+  return res.status(500).json({
+    error: {
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'An unexpected server error occurred.',
+    },
+  });
 });
 
 export default app;

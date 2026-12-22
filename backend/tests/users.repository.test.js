@@ -1,8 +1,12 @@
+import app from '../src/app.js';
 import assert from 'node:assert/strict';
+import argon2 from 'argon2';
 import { after, before, beforeEach, test } from 'node:test';
 
 import { env } from '../src/config/env.js';
 import pool from '../src/database/pool.js';
+
+import { registerUser } from '../src/modules/auth/auth.service.js';
 
 import {
   createUser,
@@ -10,8 +14,51 @@ import {
   findUserByEmail,
 } from '../src/modules/users/users.repository.js';
 
-// This is a format-only test fixture, NOT a real Argon2id hash.
-// Password hashing will be implemented in the authentication layer.
+async function postRegistrationRequest(body) {
+  const server = app.listen(0, '127.0.0.1');
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.once('listening', resolve);
+  });
+
+  const { port } = server.address();
+
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:${port}/api/v1/auth/register`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          connection: 'close',
+        },
+        body: typeof body === 'string'
+          ? body
+          : JSON.stringify(body),
+      },
+    );
+
+    const responseText = await response.text();
+
+    return {
+      status: response.status,
+      body: responseText ? JSON.parse(responseText) : null,
+    };
+  } finally {
+    await new Promise((resolve, reject) => {
+      server.close((error) => {
+        if (error) {
+          reject(error);
+        } else {
+          resolve();
+        }
+      });
+    });
+  }
+}
+
+// This is a format-only fixture for repository tests, not a real password hash.
 const TEST_PASSWORD_HASH = '$argon2id$test-only-fixture';
 
 const DEFAULT_USER = {
@@ -228,4 +275,189 @@ test('does not expose password hashes when retrieving users', async () => {
     Object.hasOwn(foundUser, 'password_hash'),
     false,
   );
+});
+
+
+const REGISTRATION_PASSWORD = 'correct horse battery staple 123';
+
+test('registers a user and stores a valid Argon2id password hash', async () => {
+  const user = await registerUser({
+    name: 'Registration Test',
+    email: 'registration@example.com',
+    password: REGISTRATION_PASSWORD,
+  });
+
+  const { rows } = await pool.query(
+    'SELECT password_hash FROM public.users WHERE id = $1',
+    [user.id],
+  );
+
+  assert.equal(rows.length, 1);
+  assert.ok(rows[0].password_hash.startsWith('$argon2id$'));
+
+  assert.equal(
+    await argon2.verify(rows[0].password_hash, REGISTRATION_PASSWORD),
+    true,
+  );
+
+  assert.equal(user.name, 'Registration Test');
+  assert.equal(user.email, 'registration@example.com');
+});
+
+test('does not return a password or password hash after registration', async () => {
+  const user = await registerUser({
+    name: 'Response Test',
+    email: 'response@example.com',
+    password: REGISTRATION_PASSWORD,
+  });
+
+  assert.equal(Object.hasOwn(user, 'password'), false);
+  assert.equal(Object.hasOwn(user, 'password_hash'), false);
+  assert.equal(Object.hasOwn(user, 'passwordHash'), false);
+});
+
+test('rejects registration when the email already exists', async () => {
+  const registration = {
+    name: 'Duplicate Test',
+    email: 'duplicate@example.com',
+    password: REGISTRATION_PASSWORD,
+  };
+
+  await registerUser(registration);
+
+  await assert.rejects(
+    registerUser(registration),
+    (error) =>
+      error.name === 'RegistrationError' &&
+      error.code === 'EMAIL_ALREADY_EXISTS',
+  );
+});
+
+test('allows only one account when duplicate registrations happen concurrently', async () => {
+  const registration = {
+    name: 'Concurrent Test',
+    email: 'concurrent@example.com',
+    password: REGISTRATION_PASSWORD,
+  };
+
+  const results = await Promise.allSettled([
+    registerUser(registration),
+    registerUser(registration),
+  ]);
+
+  const successful = results.filter(
+    (result) => result.status === 'fulfilled',
+  );
+
+  const rejected = results.filter(
+    (result) => result.status === 'rejected',
+  );
+
+  assert.equal(successful.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.equal(
+    rejected[0].reason.code,
+    'EMAIL_ALREADY_EXISTS',
+  );
+
+  const { rows } = await pool.query(
+    'SELECT COUNT(*)::integer AS count FROM public.users WHERE email = $1',
+    [registration.email],
+  );
+
+  assert.equal(rows[0].count, 1);
+});
+
+
+test("HTTP registration returns 201 with a safe user response", async () => {
+  const result = await postRegistrationRequest({
+    name: "HTTP Registration",
+    email: "http-registration@example.com",
+    password: REGISTRATION_PASSWORD,
+  });
+
+  assert.equal(result.status, 201);
+  assert.deepEqual(Object.keys(result.body), ["data"]);
+  assert.deepEqual(
+    Object.keys(result.body.data).sort(),
+    ["created_at", "email", "id", "name"],
+  );
+  assert.equal(result.body.data.name, "HTTP Registration");
+  assert.equal(result.body.data.email, "http-registration@example.com");
+  assert.ok(!Number.isNaN(Date.parse(result.body.data.created_at)));
+});
+
+test("HTTP registration returns 400 for invalid registration data", async () => {
+  const result = await postRegistrationRequest({
+    name: "",
+    email: "not-an-email",
+    password: "short",
+  });
+
+  assert.equal(result.status, 400);
+  assert.equal(result.body.error.code, "VALIDATION_ERROR");
+});
+
+test("HTTP registration returns 400 for malformed JSON", async () => {
+  const result = await postRegistrationRequest("{ invalid json");
+
+  assert.equal(result.status, 400);
+  assert.equal(result.body.error.code, "VALIDATION_ERROR");
+});
+
+test("HTTP registration returns 409 for an existing email", async () => {
+  const registration = {
+    name: "Duplicate HTTP Test",
+    email: "http-duplicate@example.com",
+    password: REGISTRATION_PASSWORD,
+  };
+
+  const first = await postRegistrationRequest(registration);
+  const second = await postRegistrationRequest(registration);
+
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 409);
+  assert.equal(second.body.error.code, "EMAIL_ALREADY_EXISTS");
+});
+
+test("HTTP registration returns 413 when the request body is too large", async () => {
+  const result = await postRegistrationRequest({
+    name: "A".repeat(17000),
+    email: "large-request@example.com",
+    password: REGISTRATION_PASSWORD,
+  });
+
+  assert.equal(result.status, 413);
+  assert.equal(result.body.error.code, "PAYLOAD_TOO_LARGE");
+});
+test('HTTP registration returns a generic 500 response without exposing internal errors', async () => {
+  const originalQuery = pool.query;
+
+  pool.query = async () => {
+    throw new Error('sensitive database details');
+  };
+
+  try {
+    const result = await postRegistrationRequest({
+      name: 'Server Error Test',
+      email: 'server-error@example.com',
+      password: REGISTRATION_PASSWORD,
+    });
+
+    assert.equal(result.status, 500);
+
+    assert.deepEqual(result.body, {
+      error: {
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'An unexpected server error occurred.',
+      },
+    });
+
+    assert.equal(
+      JSON.stringify(result.body).includes('sensitive database details'),
+      false,
+    );
+  } finally {
+    pool.query = originalQuery;
+  }
 });
