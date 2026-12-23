@@ -26,6 +26,33 @@
             class="nav-link"
           > Users </RouterLink>
         </nav>
+        <div
+          v-if="authState.user"
+          class="header-actions"
+        >
+          <span
+            class="current-user"
+            data-test="current-user"
+          >{{ authState.user.name }}</span>
+
+          <button
+            class="logout-button"
+            data-test="logout"
+            type="button"
+            :disabled="authState.isLoggingOut"
+            @click="signOut"
+          >
+            {{ authState.isLoggingOut ? 'Signing out...' : 'Sign out' }}
+          </button>
+
+          <p
+            v-if="authState.error"
+            class="logout-error"
+            role="alert"
+          >
+            {{ authState.error }}
+          </p>
+        </div>
       </div>
     </header>
 
@@ -38,12 +65,43 @@
 
 <script>
 import { RouterLink, RouterView } from "vue-router";
+import { authStore } from "../stores/auth.js";
 
 export default {
   name: "AppLayout",
+
   components: {
     RouterLink,
     RouterView,
+  },
+
+  data() {
+    return {
+      authState: authStore.state,
+    };
+  },
+
+  methods: {
+    async signOut() {
+      if (this.authState.isLoggingOut) {
+        return;
+      }
+
+      try {
+        await authStore.logout();
+      } catch {
+        // Keep the current page and authenticated state.
+        // The authentication store exposes a safe error message.
+        return;
+      }
+
+      await this.$router.replace({
+        name: "login",
+        query: {
+          loggedOut: "1",
+        },
+      });
+    },
   },
 };
 </script>
@@ -123,6 +181,46 @@ export default {
   font-weight: 600;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.current-user {
+  color: #374151;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.logout-button {
+  padding: 9px 13px;
+  border: 0;
+  border-radius: 6px;
+  background-color: #1d4ed8;
+  color: #ffffff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.logout-button:hover:not(:disabled) {
+  background-color: #1e40af;
+}
+
+.logout-button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.logout-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: #b91c1c;
+  font-size: 13px;
+}
 .app-main {
   width: 100%;
   max-width: 1120px;
@@ -138,6 +236,10 @@ export default {
     align-items: flex-start;
   }
 
+  .header-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
   .primary-nav {
     width: 100%;
     gap: 4px;

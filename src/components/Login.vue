@@ -41,6 +41,21 @@
         {{ successMessage }}
       </p>
 
+      <div
+        v-if="authState.status === 'error'"
+        class="error-container"
+        role="alert"
+        aria-live="assertive"
+      >
+        <p>{{ authState.error }}</p>
+        <button
+          type="button"
+          :disabled="isCheckingSession"
+          @click="retrySessionCheck"
+        >
+          {{ isCheckingSession ? 'Checking session...' : 'Retry session check' }}
+        </button>
+      </div>
       <form
         v-if="!hasSignedIn"
         novalidate
@@ -110,7 +125,7 @@
 
 <script>
 import { RouterLink } from 'vue-router';
-import { loginUser } from '../services/api.js';
+import { authStore } from '../stores/auth.js';
 
 export default {
   name: 'LoginPage',
@@ -126,10 +141,17 @@ export default {
       errors: [],
       successMessage: '',
       isSubmitting: false,
+      isCheckingSession: false,
+      authState: authStore.state,
       hasSignedIn: false,
     };
   },
 
+  created() {
+    if (this.$route.query.loggedOut === '1') {
+      this.successMessage = 'You have signed out successfully.';
+    }
+  },
   methods: {
     validateForm() {
       const errors = [];
@@ -185,6 +207,10 @@ export default {
           return 'The server returned an unexpected response. Please try again.';
 
         default:
+          if (error?.message === 'The authentication response is incomplete or invalid.') {
+            return 'The server returned an incomplete login response. Please try again.';
+          }
+
           if (error?.status === 401) {
             return 'Email or password is incorrect.';
           }
@@ -198,6 +224,56 @@ export default {
       }
     },
 
+    getSafeRedirectTarget() {
+      const candidate = this.$route.query.redirect;
+
+      if (
+        typeof candidate !== 'string' ||
+        !candidate.startsWith('/') ||
+        candidate.startsWith('//') ||
+        candidate.includes('\\')
+      ) {
+        return '/dashboard';
+      }
+
+      const resolved = this.$router.resolve(candidate);
+
+      if (
+        resolved.matched.length === 0 ||
+        resolved.matched.some((record) => record.meta?.guestOnly)
+      ) {
+        return '/dashboard';
+      }
+
+      return candidate;
+    },
+
+    async retrySessionCheck() {
+      if (this.isCheckingSession) {
+        return;
+      }
+
+      this.errors = [];
+      this.isCheckingSession = true;
+
+      try {
+        await authStore.initialize();
+
+        if (authStore.isAuthenticated) {
+          await this.$router.replace(this.getSafeRedirectTarget());
+        } else if (authStore.state.status === 'unauthenticated') {
+          this.errors = [
+            'No active session was found. Please sign in with your account.',
+          ];
+        }
+      } catch {
+        this.errors = [
+          'We could not verify your session. Check your connection and try again.',
+        ];
+      } finally {
+        this.isCheckingSession = false;
+      }
+    },
     async submitLogin() {
       // Prevent concurrent requests and submissions after success.
       if (this.isSubmitting || this.hasSignedIn) {
@@ -214,31 +290,18 @@ export default {
       this.isSubmitting = true;
 
       try {
-        const result = await loginUser({
+        const user = await authStore.login({
           email: this.email.replace(/^ +| +$/g, ''),
           password: this.password,
         });
 
-        const user = result?.data?.user;
-        const csrfToken = result?.data?.csrf_token;
-
-        if (
-          !user?.id ||
-          typeof user.name !== 'string' ||
-          typeof user.email !== 'string' ||
-          typeof csrfToken !== 'string' ||
-          !/^[a-f0-9]{64}$/i.test(csrfToken)
-        ) {
-          throw new Error(
-            'The server returned an incomplete login response. Please try again.',
-          );
-        }
-
-        // The HttpOnly session cookie is managed by the browser.
-        // The CSRF token is checked but deliberately not persisted.
+        // The auth store keeps the safe user and CSRF token in memory.
+        // The browser manages the HttpOnly session cookie.
         this.password = '';
         this.hasSignedIn = true;
         this.successMessage = `Welcome back, ${user.name}. You are signed in.`;
+
+        await this.$router.replace(this.getSafeRedirectTarget());
       } catch (error) {
         this.errors = [
           this.getLoginErrorMessage(error),

@@ -96,6 +96,9 @@ minimum. Passwords are not trimmed or normalized before submission.
 
 ## Authentication scope
 
-The login page provides authentication feedback and a dashboard
-navigation link. Global authentication state, route guards, and
-automatic session restoration are outside the scope of this feature.
+Global authentication state, automatic session restoration, protected
+routes, login redirection, and logout are implemented.
+
+See [Frontend Authentication State](authentication-state.md) for the
+authentication lifecycle, route protection, session handling, and
+browser security behaviour.

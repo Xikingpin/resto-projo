@@ -13,7 +13,9 @@ import Login from '../src/components/Login.vue';
 import { loginUser } from '../src/services/api.js';
 
 vi.mock('../src/services/api.js', () => ({
+  getCurrentSession: vi.fn(),
   loginUser: vi.fn(),
+  logoutUser: vi.fn(),
 }));
 
 const VALID_CSRF_TOKEN = 'a'.repeat(64);
@@ -34,9 +36,26 @@ const RouterLinkStub = {
   template: '<a :href="to"><slot /></a>',
 };
 
-function mountLogin() {
+function mountLogin({
+  query = {},
+  replace = vi.fn().mockResolvedValue(),
+  resolve = (path) => ({
+    matched: [{ meta: {} }],
+    fullPath: path,
+  }),
+} = {}) {
   return mount(Login, {
     global: {
+      mocks: {
+        $route: {
+          query,
+          fullPath: '/login',
+        },
+        $router: {
+          replace,
+          resolve,
+        },
+      },
       stubs: {
         RouterLink: RouterLinkStub,
       },
@@ -52,7 +71,6 @@ async function enterValidCredentials(
   await wrapper.get('#email').setValue(email);
   await wrapper.get('#password').setValue(password);
 }
-
 async function submitLogin(wrapper) {
   await wrapper.get('form').trigger('submit');
   await flushPromises();
