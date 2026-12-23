@@ -121,8 +121,19 @@ export function createApiClient({
         },
       });
     },
+
+    loginUser({ email, password }) {
+      return request('auth/login', {
+        method: 'POST',
+        body: {
+          email,
+          password,
+        },
+      });
+    },
   });
 }
 
 export const api = createApiClient();
 export const registerUser = (user) => api.registerUser(user);
+export const loginUser = (credentials) => api.loginUser(credentials);

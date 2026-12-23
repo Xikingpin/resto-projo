@@ -214,3 +214,101 @@ describe('frontend API client', () => {
     });
   });
 });
+describe('frontend login API client', () => {
+  it('sends login to the configured backend endpoint', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        data: {
+          user: {
+            id: 'generated-user-id',
+            name: 'Henry Saya',
+            email: 'henry@example.com',
+          },
+          csrf_token: 'a'.repeat(64),
+        },
+      }, 200),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1/',
+      fetchImpl: fetchMock,
+    });
+
+    const result = await client.loginUser({
+      email: 'henry@example.com',
+      password: 'existing-account-password',
+      rememberMe: true,
+    });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    const [url, options] = fetchMock.mock.calls[0];
+
+    expect(url).toBe('/api/v1/auth/login');
+    expect(options.method).toBe('POST');
+    expect(options.credentials).toBe('include');
+
+    expect(options.headers).toEqual({
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    });
+
+    expect(JSON.parse(options.body)).toEqual({
+      email: 'henry@example.com',
+      password: 'existing-account-password',
+    });
+
+    expect(result.data.user.email).toBe('henry@example.com');
+    expect(result.data.csrf_token).toBe('a'.repeat(64));
+  });
+
+  it('converts invalid credentials into a safe ApiError', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        error: {
+          code: 'INVALID_CREDENTIALS',
+          message: 'Email or password is incorrect.',
+        },
+      }, 401),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(
+      client.loginUser({
+        email: 'henry@example.com',
+        password: 'incorrect-password',
+      }),
+    ).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 401,
+      code: 'INVALID_CREDENTIALS',
+      message: 'Email or password is incorrect.',
+    });
+  });
+
+  it('converts login network failures into NETWORK_ERROR', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(
+      new TypeError('internal connection details'),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(
+      client.loginUser({
+        email: 'henry@example.com',
+        password: 'existing-account-password',
+      }),
+    ).rejects.toMatchObject({
+      name: 'ApiError',
+      status: null,
+      code: 'NETWORK_ERROR',
+    });
+  });
+});
