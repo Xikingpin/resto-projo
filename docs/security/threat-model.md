@@ -456,21 +456,66 @@ These controls are implemented in the backend authentication routes and session 
 
 ## 12. Authorization and Restaurant Isolation Threats
 
-Resto Pro must support users belonging to multiple restaurants.
+Resto Pro must support users belonging to multiple restaurants. A user may hold different roles in different restaurants, and each restaurant is an independent authorization boundary.
 
-A user may have different roles in different restaurants.
+The restaurant membership and ownership architecture is defined in [ADR-0002: Restaurant and Membership Domain Model](../architecture/0002-restaurant-membership-domain.md). Its proposed entities, constraints, ownership invariants, lifecycle states, and tenant-isolation model are described in [the restaurant and membership database specification](../database/restaurants-and-memberships.md).
 
-The following future threats must be addressed:
+**Implementation status:** The safeguards in this section describe required architecture and future implementation controls. They do not assert that restaurant membership APIs, ownership workflows, or tenant-level authorization have already been implemented or verified.
 
-- Users accessing restaurants they do not belong to.
-- Staff modifying owner-only resources.
-- Administrators accessing another restaurant's records.
-- Users modifying membership records or role assignments.
-- Guessable or modified resource identifiers being used to access unauthorized objects.
+### 12.1 Domain-specific threat scenarios
 
-Every protected restaurant operation must validate the authenticated user against the relevant restaurant membership.
+The following threats must be addressed before restaurant functionality is released:
 
-Frontend route guards are not sufficient authorization controls.
+- **Broken object-level authorization:** A user changes a restaurant or resource identifier to access another tenant's records.
+- **Cross-restaurant data access:** A user with an active membership in one restaurant accesses data belonging to another restaurant.
+- **Role escalation:** Staff or an Administrator modifies a membership, assigns a higher role, or invokes an Owner-only operation.
+- **Administrator privilege abuse:** An Administrator attempts to manage another Administrator, change ownership, or disable the Owner.
+- **Membership lifecycle bypass:** A pending, suspended, or revoked member continues to access restaurant resources.
+- **Ownership loss:** An Owner leaves, is suspended, is revoked, or is demoted while no replacement Owner exists.
+- **Concurrent ownership transfer:** Competing transfer requests create conflicting ownership state or leave a restaurant without an active Owner.
+- **Invitation abuse:** An invitation is accepted by an account whose email does not match the invited address, or a token is reused or accepted after expiry.
+- **Cross-tenant relationship corruption:** A restaurant-owned record references a parent record belonging to a different restaurant.
+
+These threats include the existing risks of broken object-level authorization and cross-restaurant access. They also cover the additional privilege and ownership risks introduced by the membership domain.
+
+### 12.2 Required architecture safeguards
+
+The following controls are required by the domain design:
+
+1. The authenticated user ID must come from the trusted server-side session, not a client-supplied user ID, role, or membership status.
+2. Every protected restaurant operation must verify the requested restaurant, its operational status, the caller's active membership, and the role or permission required for the action.
+3. Restaurant-scoped database queries must constrain data access to the requested restaurant and must not rely on frontend filtering.
+4. A user may have one current membership per restaurant. The database must enforce uniqueness on the restaurant/user pair.
+5. An Owner membership must be active. A partial unique index must prevent more than one active Owner per restaurant.
+6. Restaurant creation and creation of the initial Owner membership must occur in one database transaction.
+7. Ownership transfer must be authorized by the current Owner, accepted explicitly by an eligible recipient, and performed atomically. The transaction must lock the restaurant row and preserve exactly one active Owner.
+8. Administrators must not assign Owner or Administrator roles, manage Administrator memberships, or transfer ownership.
+9. Pending, suspended, and revoked memberships must not grant normal restaurant access.
+10. Future invitations must be separate from memberships, scoped to a restaurant and normalized email, and use expiring one-time tokens stored as hashes.
+11. Restaurant-owned records must preserve tenant relationships. Composite foreign keys should be used where necessary to prevent cross-restaurant references.
+12. Membership and restaurant removal must use explicit lifecycle states rather than ordinary hard deletion that could erase ownership or relationship history.
+
+Database constraints protect integrity but do not authenticate the caller or independently provide tenant-level authorization. The current application database role is not tenant-aware.
+
+PostgreSQL Row-Level Security is not part of the initial architecture decision. Explicit backend authorization and restaurant-scoped data access remain required. Any future RLS design must account for transaction-local tenant context and pooled-connection isolation.
+
+### 12.3 Verification required before release
+
+Implementation and security testing must verify at least the following:
+
+- A user cannot read or modify records in a restaurant where they have no active membership.
+- Changing an object or restaurant identifier cannot bypass authorization.
+- A user's roles in one restaurant do not grant equivalent authority in another.
+- Pending, suspended, and revoked memberships cannot access protected restaurant resources.
+- Staff cannot perform Administrator- or Owner-only actions.
+- Administrators cannot promote themselves or other members to Administrator or Owner.
+- An Owner cannot be removed or demoted while remaining the sole Owner.
+- Restaurant creation cannot commit without its initial Owner membership.
+- Concurrent ownership transfers cannot produce conflicting or ownerless state.
+- Cross-restaurant references are rejected where database relationships require tenant consistency.
+- Invitation acceptance verifies the invited email, token validity, and expiry when invitation workflows are implemented.
+
+Security tests must exercise backend and database behavior directly. Frontend route guards and hidden interface controls are not evidence that these authorization requirements are satisfied.
 
 ## 13. CSRF Assessment
 

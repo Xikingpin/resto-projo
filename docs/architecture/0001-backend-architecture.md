@@ -140,7 +140,7 @@ Initial endpoint conventions:
 | POST | /api/v1/restaurants | Create restaurant |
 | GET | /api/v1/restaurants/:id | Retrieve restaurant |
 | PATCH | /api/v1/restaurants/:id | Update restaurant |
-| DELETE | /api/v1/restaurants/:id | Delete restaurant |
+| DELETE | /api/v1/restaurants/:id | Archive restaurant (logical deletion; retain records) |
 
 Staff and membership endpoints will follow the same conventions.
 
@@ -252,35 +252,33 @@ The exact session middleware and PostgreSQL session-store package will be select
 
 ## 6. Domain Architecture
 
-The backend must distinguish between global user identity and restaurant-specific membership.
+The backend distinguishes between global user identity and restaurant-specific membership. A Resto Pro account represents a person; restaurant access and responsibilities are represented by that person's membership in a restaurant.
 
-Initial domain entities:
+The detailed restaurant and membership domain decision is defined in [ADR-0002: Restaurant and Membership Domain Model](0002-restaurant-membership-domain.md). The proposed entities, attributes, constraints, indexes, lifecycle states, ownership invariants, and tenant-isolation requirements are documented in the companion [Restaurant and Membership Domain Model](../database/restaurants-and-memberships.md).
 
 ### Users
 
-Represent individual Resto Pro accounts.
+Represent individual Resto Pro accounts and personal profiles.
 
-A user has one global identity and personal profile.
+A user has one global identity. The `users` entity does not store a restaurant ID or restaurant-specific role. Restaurant membership and authorization are represented separately.
 
 ### Restaurants
 
-Represent independently managed restaurant entities.
+Represent independently managed restaurant entities and tenant boundaries.
+
+A restaurant has its own lifecycle and may have multiple users as members. Current ownership is represented by an active Owner membership, not by a separate owner field on the restaurant.
 
 ### Restaurant Memberships
 
-Represent a user's relationship with a particular restaurant.
+Represent the relationship between a user and a particular restaurant.
 
-Membership records determine the user's restaurant-specific role and access status.
-
-The model must support:
+Membership records determine the user's restaurant-specific role and access status. The model supports:
 
 - One user belonging to multiple restaurants.
 - One restaurant having multiple users.
 - Different roles for the same user across different restaurants.
-- Restaurant-specific authorization.
-- Membership lifecycle management.
-
-Restaurant-specific roles must not be stored as global user attributes.
+- One current membership per user/restaurant pair.
+- Restaurant-specific authorization and membership lifecycle management.
 
 The initial roles are:
 
@@ -288,9 +286,11 @@ The initial roles are:
 - Administrator.
 - Staff.
 
-Authorization must be enforced by the backend using the authenticated user and the relevant restaurant membership.
+Roles belong to memberships, not to global user attributes. Each active restaurant must have exactly one active Owner membership. Ownership creation and transfer must preserve this invariant transactionally.
 
-Restaurant administrators must not receive unrestricted access to the global Resto Pro user directory.
+The backend must authorize protected restaurant operations using the authenticated user, the requested restaurant, the user's active membership, and the role permitted for the operation. Client-supplied user IDs or role values must not be treated as authorization evidence.
+
+Restaurant administrators must not receive unrestricted access to the global Resto Pro user directory. Restaurant staff access must remain scoped to the relevant restaurant.
 
 ## 7. Backend Code Organization
 
