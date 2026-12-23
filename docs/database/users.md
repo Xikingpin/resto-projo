@@ -6,7 +6,7 @@ The `users` table stores the global identity and account credentials of individu
 
 A user represents an individual person, independently of any restaurant they may own, manage, or work for.
 
-Restaurant-specific roles and relationships will be managed through separate membership models.
+Restaurant-specific roles and relationships are represented by restaurant memberships, not by columns or attributes on the global user record. The domain rules are defined in [ADR-0002: Restaurant and Membership Domain Model](../architecture/0002-restaurant-membership-domain.md) and [the restaurant and membership database specification](restaurants-and-memberships.md).
 
 ## 2. Database Table
 
@@ -123,7 +123,7 @@ The database uses separate PostgreSQL roles:
 
 The application role receives SELECT, INSERT, UPDATE and DELETE privileges on tables created by the migration role.
 
-The application role does not receive permission to create database objects in the public schema.
+The application role does not receive permission to create database objects in the public schema. These table-level grants do not enforce tenant authorization: protected restaurant operations must verify the authenticated user's active membership and role and constrain data access to the requested restaurant. See [ADR-0002](../architecture/0002-restaurant-membership-domain.md).
 
 Migration history is maintained separately in the `migrations` schema.
 
@@ -152,15 +152,15 @@ The test password value is a format-only fixture, not a genuine Argon2id hash.
 
 ## 11. Scope and Future Extensions
 
-This table establishes global user identity.
+This document defines the global identity and account record only. Restaurant relationships and restaurant-specific roles are modeled separately through memberships, not stored on `users`.
 
-The following are intentionally outside this initial data model:
+The following are not stored in the `users` table; related domain and application concerns are handled separately:
 
 - Authentication and login.
 - Password verification and password resets.
 - Email verification.
-- Restaurant memberships.
-- Restaurant-specific permissions and roles.
+- Restaurant memberships, defined separately in [the restaurant and membership database specification](restaurants-and-memberships.md).
+- Restaurant-specific roles, defined on memberships; fine-grained operational permissions remain a separate authorization concern.
 - User profile management endpoints.
 - Registration API endpoints.
 
