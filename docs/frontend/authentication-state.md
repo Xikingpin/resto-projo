@@ -77,7 +77,7 @@ Response handling:
 ## Protected routes
 
 The application layout route (`/`) has the `requiresAuth` metadata.
-Its child routes, including dashboard and users, inherit this protection.
+Its child routes, including dashboard and profile, inherit this protection.
 
 The following routes are marked `guestOnly`:
 
@@ -94,6 +94,10 @@ Navigation behaviour:
 4. An authenticated user attempting to open a guest-only route is
    redirected to the dashboard.
 5. Guest pages remain accessible when session verification is unavailable.
+
+6. The legacy `/users` path redirects to `/profile` and preserves query
+   parameters and the URL hash. The destination remains protected by
+   the authenticated application layout.
 
 The route guard waits for initial session verification before allowing
 a protected route to load.
@@ -195,6 +199,11 @@ The shared API client uses:
 
 The frontend does not persist passwords, session identifiers, or CSRF
 tokens in `localStorage` or `sessionStorage`.
+
+The profile page uses the authenticated current-user endpoint. If that
+endpoint returns HTTP 401 or `UNAUTHENTICATED`, the authentication store
+clears the local user and CSRF state without sending a separate logout
+request.
 
 The CSRF token is held in application memory and supplied in the
 required request header for authenticated state-changing operations.

@@ -50,6 +50,37 @@ Start the backend from the backend directory using `npm run dev`.
 
 Start the frontend from the repository root using `npm run dev`.
 
+## Current-user profile endpoint
+
+The authenticated profile page retrieves the signed-in user's own
+profile through:
+
+`GET /api/v1/users/me`
+
+This endpoint requires an authenticated server-side session. It does
+not accept a user ID from the frontend to select another account.
+
+The response exposes the approved profile fields:
+
+- `id`
+- `name`
+- `email`
+- `created_at`
+- `updated_at`
+
+The frontend calls `getCurrentUserProfile()` from the shared API client.
+It does not call JSON Server or construct a user-directory request.
+
+The profile component explicitly allowlists these fields before
+rendering them. Passwords, password hashes, session identifiers and
+other internal fields must never be rendered.
+
+An unauthenticated response invalidates the local authentication state
+and redirects the user to login. Network and server failures remain
+distinct from an expired session and can be retried.
+
+See [Current-user Profile API](../api/auth-profile.md) for the backend
+endpoint contract.
 ## Error handling
 
 The API client exposes `ApiError` with:

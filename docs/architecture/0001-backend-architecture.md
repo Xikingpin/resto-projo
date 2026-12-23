@@ -10,7 +10,7 @@
 
 Resto Pro is a restaurant management application currently built using Vue 3, JavaScript, Vite and Vue Router.
 
-The frontend currently communicates directly with JSON Server for development data storage.
+At the time this decision was prepared, the frontend communicated directly with JSON Server for development data storage. The registration and personal-profile frontend flows have since migrated to the Express API; JSON Server remains only as legacy development infrastructure pending retirement.
 
 The project requires a dedicated backend capable of supporting:
 

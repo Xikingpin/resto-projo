@@ -21,9 +21,17 @@ const routes = [
         component: () => import('../views/DashboardView.vue'),
       },
       {
+        path: 'profile',
+        name: 'profile',
+        component: () => import('../components/UserProfile.vue'),
+      },
+      {
         path: 'users',
-        name: 'users',
-        component: () => import('../components/UsersList.vue'),
+        redirect: (to) => ({
+          name: 'profile',
+          query: to.query,
+          hash: to.hash,
+        }),
       },
     ],
   },

@@ -132,6 +132,10 @@ export function createApiClient({
       });
     },
 
+    getCurrentUserProfile() {
+      return request('users/me');
+    },
+
     getCurrentSession() {
       return request('auth/session');
     },
@@ -158,5 +162,6 @@ export function createApiClient({
 export const api = createApiClient();
 export const registerUser = (user) => api.registerUser(user);
 export const loginUser = (credentials) => api.loginUser(credentials);
+export const getCurrentUserProfile = () => api.getCurrentUserProfile();
 export const getCurrentSession = () => api.getCurrentSession();
 export const logoutUser = (options) => api.logoutUser(options);

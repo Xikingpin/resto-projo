@@ -63,15 +63,15 @@ describe('application routes and authentication guards', () => {
     expect(route.meta.requiresAuth).toBe(true);
   });
 
-  it('marks users as a protected route', () => {
-    const route = router.resolve('/users');
+  it('marks profile as a protected route', () => {
+    const route = router.resolve('/profile');
 
-    expect(route.name).toBe('users');
+    expect(route.name).toBe('profile');
     expect(route.meta.requiresAuth).toBe(true);
   });
 
   it('redirects unauthenticated users to login and preserves their destination', async () => {
-    const destination = '/users?filter=active';
+    const destination = '/profile?filter=active';
 
     authMock.state.status = 'unknown';
     authMock.initialize.mockImplementation(async () => {
@@ -95,12 +95,41 @@ describe('application routes and authentication guards', () => {
       email: 'henry@example.com',
     };
 
-    await router.push('/users');
+    await router.push('/profile');
 
-    expect(router.currentRoute.value.name).toBe('users');
+    expect(router.currentRoute.value.name).toBe('profile');
     expect(authMock.initialize).not.toHaveBeenCalled();
   });
 
+  it('redirects authenticated users from legacy users URLs to profile and preserves query and hash', async () => {
+    authMock.state.status = 'authenticated';
+    authMock.state.user = {
+      id: 'user-123',
+      name: 'Test User',
+      email: 'test@example.com',
+    };
+
+    await router.push('/users?filter=active#details');
+
+    expect(router.currentRoute.value.name).toBe('profile');
+    expect(router.currentRoute.value.fullPath).toBe('/profile?filter=active#details');
+    expect(authMock.initialize).not.toHaveBeenCalled();
+  });
+
+  it('redirects unauthenticated legacy users URLs to login using the canonical profile destination', async () => {
+    authMock.state.status = 'unknown';
+    authMock.initialize.mockImplementation(async () => {
+      authMock.state.status = 'unauthenticated';
+      authMock.state.user = null;
+      return 'unauthenticated';
+    });
+
+    await router.push('/users?filter=active');
+
+    expect(router.currentRoute.value.name).toBe('login');
+    expect(router.currentRoute.value.query.redirect).toBe('/profile?filter=active');
+    expect(authMock.initialize).toHaveBeenCalledOnce();
+  });
   it('redirects authenticated users away from guest-only pages', async () => {
     authMock.state.status = 'authenticated';
     authMock.state.user = {
@@ -158,10 +187,10 @@ describe('application routes and authentication guards', () => {
       return 'error';
     });
 
-    await router.push('/users');
+    await router.push('/profile');
 
     expect(router.currentRoute.value.name).toBe('login');
-    expect(router.currentRoute.value.query.redirect).toBe('/users');
+    expect(router.currentRoute.value.query.redirect).toBe('/profile');
     expect(router.currentRoute.value.query.sessionError).toBe('1');
   });
 

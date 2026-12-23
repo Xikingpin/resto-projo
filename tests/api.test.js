@@ -397,3 +397,123 @@ describe('frontend session API client', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+
+// ==========================================
+// ISSUE #15: CURRENT USER PROFILE API TESTS
+// ==========================================
+
+describe('frontend current-user profile API client', () => {
+  it('retrieves the authenticated user profile using the shared API client', async () => {
+    const profile = {
+      id: 'user-123',
+      name: 'Henry Saya',
+      email: 'henry@example.com',
+      created_at: '2026-12-22T12:00:00.000Z',
+      updated_at: '2026-12-23T12:00:00.000Z',
+    };
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        data: {
+          user: profile,
+        },
+      }),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1/',
+      fetchImpl: fetchMock,
+    });
+
+    const result = await client.getCurrentUserProfile();
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    const [url, options] = fetchMock.mock.calls[0];
+
+    expect(url).toBe('/api/v1/users/me');
+    expect(options.method).toBe('GET');
+    expect(options.credentials).toBe('include');
+    expect(options.headers).toEqual({
+      Accept: 'application/json',
+    });
+    expect(options.body).toBeUndefined();
+
+    expect(result.data.user).toEqual(profile);
+  });
+
+  it('converts an expired profile session into an UNAUTHENTICATED ApiError', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        error: {
+          code: 'UNAUTHENTICATED',
+          message: 'Authentication is required.',
+        },
+      }, 401),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(
+      client.getCurrentUserProfile(),
+    ).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 401,
+      code: 'UNAUTHENTICATED',
+      message: 'Authentication is required.',
+    });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/users/me');
+  });
+
+  it('converts unexpected profile API failures into a safe ApiError', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        error: {
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'An unexpected server error occurred.',
+        },
+      }, 500),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(
+      client.getCurrentUserProfile(),
+    ).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 500,
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'An unexpected server error occurred.',
+    });
+  });
+
+  it('handles profile API network failures without exposing internal details', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(
+      new TypeError('sensitive connection details'),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(
+      client.getCurrentUserProfile(),
+    ).rejects.toMatchObject({
+      name: 'ApiError',
+      status: null,
+      code: 'NETWORK_ERROR',
+    });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+});

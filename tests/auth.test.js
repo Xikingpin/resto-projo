@@ -268,3 +268,39 @@ describe('central authentication store', () => {
     expect(store.state.isLoggingOut).toBe(false);
   });
 });
+
+// ==========================================
+// ISSUE #15: PROFILE SESSION INVALIDATION
+// ==========================================
+
+describe('profile session invalidation', () => {
+  it('clears authenticated user and CSRF state when the backend rejects the session', async () => {
+    const {
+      store,
+      loginUser,
+      logoutUser,
+    } = createStore();
+
+    loginUser.mockResolvedValue(successfulSession());
+
+    await store.login({
+      email: 'henry@example.com',
+      password: 'existing-password',
+    });
+
+    expect(store.isAuthenticated).toBe(true);
+    expect(store.state.csrfToken).toBe(VALID_CSRF_TOKEN);
+
+    store.invalidateSession();
+
+    expect(store.state.status).toBe('unauthenticated');
+    expect(store.state.user).toBeNull();
+    expect(store.state.csrfToken).toBeNull();
+    expect(store.state.error).toBeNull();
+    expect(store.isAuthenticated).toBe(false);
+
+    // Session invalidation is a local response to an authoritative
+    // backend rejection. It must not initiate another logout request.
+    expect(logoutUser).not.toHaveBeenCalled();
+  });
+});

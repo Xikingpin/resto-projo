@@ -21,7 +21,8 @@ vi.mock('../src/stores/auth.js', () => ({
 import AppLayout from '../src/layouts/AppLayout.vue';
 
 const RouterLinkStub = {
-  template: '<a><slot /></a>',
+  props: ['to'],
+  template: '<a :href="to"><slot /></a>',
 };
 
 const RouterViewStub = {
@@ -59,6 +60,14 @@ describe('AppLayout authentication controls', () => {
     authMock.logout.mockReset();
   });
 
+  it('links primary navigation to dashboard and the personal profile', () => {
+    const wrapper = mountLayout();
+    const navigation = wrapper.get('nav[aria-label="Primary navigation"]');
+
+    expect(navigation.find('a[href="/dashboard"]').text().trim()).toBe('Dashboard');
+    expect(navigation.find('a[href="/profile"]').text().trim()).toBe('Profile');
+    expect(navigation.find('a[href="/users"]').exists()).toBe(false);
+  });
   it('displays the authenticated user name', () => {
     const wrapper = mountLayout();
 
