@@ -2,6 +2,7 @@ import express from 'express';
 import { sessionMiddleware } from './modules/auth/session.middleware.js';
 import pool from './database/pool.js';
 import authRouter from './modules/auth/auth.routes.js';
+import usersRouter from './modules/users/users.routes.js';
 
 const app = express();
 
@@ -13,6 +14,7 @@ app.use(sessionMiddleware);
 
 // Authentication API.
 app.use('/api/v1/auth', authRouter);
+app.use('/api/v1/users', usersRouter);
 
 // Liveness: confirms the HTTP application is running.
 app.get('/health/live', (req, res) => {
