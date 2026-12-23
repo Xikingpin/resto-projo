@@ -416,9 +416,9 @@ The following controls are required before authenticated functionality is releas
 - CSRF protection for state-changing requests.
 - No session IDs in URLs or logs.
 
-The current backend does not yet implement sessions.
+The current backend implements server-side PostgreSQL-backed sessions. Session identifiers are regenerated during authentication, sessions are invalidated on logout, and idle and absolute expiration limits are enforced. The session cookie is HttpOnly and SameSite=Lax, with Secure enabled in production. State-changing requests are protected with synchronizer CSRF tokens.
 
-These are planned security requirements, not claims of existing session vulnerabilities.
+These controls are implemented in the backend authentication routes and session middleware. Their behaviour is covered by the backend authentication and session lifecycle tests.
 
 ## 12. Authorization and Restaurant Isolation Threats
 

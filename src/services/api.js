@@ -131,9 +131,32 @@ export function createApiClient({
         },
       });
     },
+
+    getCurrentSession() {
+      return request('auth/session');
+    },
+
+    async logoutUser({ csrfToken }) {
+      if (
+        typeof csrfToken !== 'string' ||
+        !/^[a-f0-9]{64}$/i.test(csrfToken)
+      ) {
+        throw new TypeError('A valid CSRF token is required for logout.');
+      }
+
+      return request('auth/logout', {
+        method: 'POST',
+        headers: {
+          'X-CSRF-Token': csrfToken,
+        },
+        body: {},
+      });
+    },
   });
 }
 
 export const api = createApiClient();
 export const registerUser = (user) => api.registerUser(user);
 export const loginUser = (credentials) => api.loginUser(credentials);
+export const getCurrentSession = () => api.getCurrentSession();
+export const logoutUser = (options) => api.logoutUser(options);

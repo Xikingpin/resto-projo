@@ -312,3 +312,88 @@ describe('frontend login API client', () => {
     });
   });
 });
+describe('frontend session API client', () => {
+  it('retrieves the current authenticated session', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        data: {
+          user: {
+            id: 'generated-user-id',
+            name: 'Henry Saya',
+            email: 'henry@example.com',
+          },
+          csrf_token: 'a'.repeat(64),
+        },
+      }),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1/',
+      fetchImpl: fetchMock,
+    });
+
+    const result = await client.getCurrentSession();
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    const [url, options] = fetchMock.mock.calls[0];
+
+    expect(url).toBe('/api/v1/auth/session');
+    expect(options.method).toBe('GET');
+    expect(options.credentials).toBe('include');
+    expect(options.headers).toEqual({
+      Accept: 'application/json',
+    });
+
+    expect(result.data.user.email).toBe('henry@example.com');
+    expect(result.data.csrf_token).toBe('a'.repeat(64));
+  });
+
+  it('sends logout with the CSRF token and browser credentials', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        data: {
+          status: 'logged_out',
+        },
+      }),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    const csrfToken = 'b'.repeat(64);
+
+    await client.logoutUser({ csrfToken });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    const [url, options] = fetchMock.mock.calls[0];
+
+    expect(url).toBe('/api/v1/auth/logout');
+    expect(options.method).toBe('POST');
+    expect(options.credentials).toBe('include');
+    expect(options.headers).toEqual({
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrfToken,
+    });
+    expect(JSON.parse(options.body)).toEqual({});
+  });
+
+  it('rejects logout without a valid CSRF token', async () => {
+    const fetchMock = vi.fn();
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(
+      client.logoutUser({ csrfToken: 'invalid-token' }),
+    ).rejects.toThrow('A valid CSRF token is required for logout.');
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
