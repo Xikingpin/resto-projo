@@ -66,3 +66,36 @@ The API client exposes `ApiError` with:
 - Backend validation remains authoritative.
 - No separate duplicate-email lookup is performed.
 - Internal server exceptions must not be exposed.
+
+## Login endpoint
+
+Login uses:
+
+`POST /api/v1/auth/login`
+
+The API client sends exactly two fields:
+
+- email
+- password
+
+The backend verifies credentials and creates a server-side session.
+
+A successful response contains:
+
+- `data.user`: safe user information.
+- `data.csrf_token`: a CSRF token for subsequent protected state-changing requests.
+
+The browser receives the signed session cookie. The API client uses
+`credentials: 'include'` so the browser handles the cookie.
+
+The frontend login page validates the returned response but does not
+store the session identifier, password, or CSRF token in browser storage.
+
+Login accepts existing passwords shorter than the registration
+minimum. Passwords are not trimmed or normalized before submission.
+
+## Authentication scope
+
+The login page provides authentication feedback and a dashboard
+navigation link. Global authentication state, route guards, and
+automatic session restoration are outside the scope of this feature.

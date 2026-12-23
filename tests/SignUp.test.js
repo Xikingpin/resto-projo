@@ -17,8 +17,16 @@ vi.mock('../src/services/api.js', () => ({
 
 const VALID_PASSWORD = 'correct horse battery staple 123';
 
+const RouterLinkStub = {
+  props: ['to'],
+  template: '<a :href="to"><slot /></a>',
+};
 function mountSignUp() {
-  return mount(SignUp);
+  return mount(SignUp, {
+    global: {
+      stubs: { RouterLink: RouterLinkStub },
+    },
+  });
 }
 
 async function enterValidDetails(wrapper) {
@@ -256,5 +264,14 @@ describe('SignUp registration form', () => {
 
     expect(wrapper.text()).not.toContain(VALID_PASSWORD);
     expect(wrapper.find('.preview-container').exists()).toBe(false);
+  });
+});
+describe('SignUp navigation', () => {
+  it('links existing users to the login page', () => {
+    const wrapper = mountSignUp();
+
+    const loginLink = wrapper.get('a[href="/login"]');
+
+    expect(loginLink.text()).toBe('Sign In');
   });
 });

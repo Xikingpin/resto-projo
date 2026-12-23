@@ -78,7 +78,7 @@
         >
 
         <small class="field-hint">
-          Use 15–128 characters. Spaces and Unicode characters are allowed.
+          Use 15â€“128 characters. Spaces and Unicode characters are allowed.
         </small>
       </div>
 
@@ -120,16 +120,21 @@
 
     <p>
       Already have an account?
-      <a href="/signin">Sign In</a>
+      <RouterLink to="/login">Sign In</RouterLink>
     </p>
   </div>
 </template>
 
 <script>
+import { RouterLink } from 'vue-router';
 import { registerUser } from '../services/api.js';
 
 export default {
   name: 'SignUp',
+
+  components: {
+    RouterLink,
+  },
 
   data() {
     return {
