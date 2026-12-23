@@ -55,7 +55,8 @@ flowchart TD
     CI[GitHub Actions]
 
     U --> V
-    V -->|Legacy registration and user listing| J
+    V -->|Registration, login, session and own profile| E
+    %% JSON Server remains isolated legacy development infrastructure.
     V -->|Health requests| E
     E -->|Application database role| D
     M -->|Migration database role| D
@@ -64,9 +65,14 @@ flowchart TD
 
 The legacy JSON Server and the Express backend are separate services.
 
-The current Vue registration component communicates with JSON Server. The Express backend currently exposes operational health endpoints and database connectivity checks.
+The current Vue frontend uses the Express API for registration, login,
+session restoration, logout and the authenticated current-user profile.
+The profile endpoint returns only the profile belonging to the
+authenticated session.
 
-The production registration endpoint has not yet been implemented.
+The frontend no longer sends registration or user-profile requests to
+JSON Server. JSON Server remains installed as legacy development
+infrastructure, but it is not part of the active frontend request flow.
 
 ### 3.2 Planned architecture
 
@@ -350,55 +356,83 @@ These are dependency-advisory snapshots, not proof that all software is secure.
 
 ## 10. Legacy JSON Server Threats
 
-The existing JSON Server is a development-only service.
+JSON Server remains legacy development infrastructure. It is not part
+of the active Vue registration, authentication or profile request flow.
 
-The current application:
+The repository still:
 
 - Retains the `json-server` dependency.
 - Exposes a development command through `npm run api`.
-- Maintains a local `db.json`.
-- Has two legacy user records.
-- Has a `password` property in the legacy user record structure.
-- Uses JSON Server directly from the Vue registration and user-list components.
+- Contains a tracked `db.example.json` template.
+- Ignores the local `db.json` through Git configuration.
+- Has legacy user-record data whose password values and encoding have
+  not been inspected.
 
-The actual stored password values and their encoding were not inspected.
+The JSON Server `/users` collection does not provide the application's
+session-based authentication or authorization controls if the service
+is started. Its default localhost binding does not establish public or
+LAN exposure; actual reachability depends on the runtime environment.
 
-### 10.1 Legacy registration flow
+### 10.1 Historical registration flow
 
-The registration component sends:
+The Issue #27 assessment documented a registration implementation
+that sent name, email and password directly to the JSON Server `/users`
+collection and logged the returned user object.
 
-- Name.
-- Email.
-- Password.
+That is historical evidence, not the current registration flow.
 
-It sends these directly to the JSON Server `/users` collection.
+The current registration component calls the shared API client and
+submits to `POST /api/v1/auth/register`. The Express backend validates
+the request and stores an Argon2id password hash.
 
-No password hashing is implemented in this legacy registration path.
+### 10.2 Historical user listing
 
-The component logs the returned user object.
+The Issue #27 assessment also documented a `UsersList.vue` component
+that retrieved the global JSON Server user collection and logged the
+returned records.
 
-### 10.2 Legacy user listing
+Issue #15 removed that component. The old `/users` frontend route now
+redirects to the protected `/profile` route. The active profile page
+calls `GET /api/v1/users/me`, which requires an authenticated session
+and returns the current user's own profile.
 
-The UsersList component retrieves the complete user collection and logs the returned data.
+The authenticated profile implementation does not provide a global
+user directory.
 
-The current UI route has no authentication guard.
+### 10.3 Current frontend integration
 
-Because the legacy user records contain a password property, this implementation creates a credential-field exposure risk while JSON Server is used.
+The current frontend uses the Express backend for account registration
+and authenticated profile retrieval. The shared API client handles
+HTTP communication, credentials and safe API errors.
 
-### 10.3 Decommissioning strategy
+The profile page explicitly allowlists `id`, `name`, `email`,
+`created_at` and `updated_at` before rendering. An expired session
+invalidates local authentication state and redirects to login.
 
-JSON Server must remain clearly classified as legacy development infrastructure.
+No active frontend source references the JSON Server localhost URL,
+and source inspection after Issue #15 found no frontend console
+logging calls.
+
+### 10.4 Decommissioning strategy
+
+JSON Server must remain clearly classified as legacy development
+infrastructure until its retirement is completed.
 
 It should be removed only after:
 
-1. Registration uses the Express backend.
-2. Login and session handling are implemented.
-3. The frontend uses the approved backend APIs.
-4. Existing user data has been assessed and handled safely.
-5. All remaining JSON Server references have been removed.
+1. Registration and profile functionality use the approved Express API.
+2. All other active application dependencies on JSON Server have been
+   checked.
+3. Existing legacy data has been assessed and handled safely.
+4. The tracked `db.example.json` template has been evaluated separately
+   from ignored local `db.json` files.
+5. The `npm run api` command and `json-server` dependency can be removed
+   without disrupting another required workflow.
+6. Documentation and tests no longer depend on the legacy service.
 
-The tracked `db.example.json` is an example template and must be evaluated separately from the ignored local `db.json`.
-
+The frontend migration for registration and the personal profile is
+complete. Legacy data assessment and JSON Server retirement remain
+separate work.
 ## 11. Authentication and Session Threats
 
 ADR-0001 selects server-side PostgreSQL-backed sessions using secure browser cookies.

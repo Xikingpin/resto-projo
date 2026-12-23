@@ -84,9 +84,9 @@ Critical findings identified: None established by this assessment.
 
 **Severity:** Medium
 **Classification:** Verified weakness
-**Status:** Open
+**Status:** Remediated in active frontend; legacy data and service retirement remain outstanding
 
-**Evidence**
+**Historical evidence (Issue #27 assessment)**
 
 File:
 
@@ -110,9 +110,25 @@ No password-hashing operation exists in this registration flow.
 
 The local `db.json` contains two user records with a `password` property. The actual values and their encoding were not inspected.
 
-**Impact**
+**Current state (verified after Issues #9 and #11)**
 
-The legacy registration flow sends the supplied password to a development JSON Server and stores a password property in its local data model.
+The current registration component calls `registerUser()` through the
+shared frontend API client. Registration is submitted to
+`POST /api/v1/auth/register`, not to JSON Server.
+
+The Express backend hashes passwords using Argon2id before database
+persistence. The active frontend no longer sends registration passwords
+to the legacy JSON Server.
+
+This remediates the active frontend registration path. It does not
+resolve the separate legacy-data and JSON Server retirement work:
+the local `db.json` remains ignored local development data, its
+historical password values and encoding have not been inspected, and
+the JSON Server dependency and `npm run api` command remain present.
+
+**Historical impact**
+
+At the time of the Issue #27 assessment, the legacy registration flow sent the supplied password to a development JSON Server and stored a password property in its local data model.
 
 If this service or its data is exposed beyond the intended development environment, credentials could be disclosed.
 
@@ -143,9 +159,9 @@ Password reuse could increase the impact of such exposure.
 
 **Severity:** Medium
 **Classification:** Verified weakness
-**Status:** Open
+**Status:** Partially remediated; legacy JSON Server endpoint remains
 
-**Evidence**
+**Historical evidence (Issue #27 assessment)**
 
 Files:
 
@@ -164,7 +180,25 @@ The entire returned user collection is assigned to the component.
 
 The local JSON Server API has no application authentication layer.
 
-**Impact**
+**Current state (verified in Issue #15)**
+
+The global `UsersList.vue` component has been deleted. The frontend
+navigation now links to the protected `/profile` page. The legacy
+`/users` route redirects to `/profile`; it no longer renders a global
+user directory.
+
+The profile page calls `GET /api/v1/users/me` through the shared API
+client. The backend requires an authenticated session and returns the
+current user's own profile rather than a collection of users.
+
+This removes the unauthenticated directory from the active frontend.
+It does not retire JSON Server. Its `/users` collection remains a
+separate legacy development endpoint without the application's
+authentication and authorization controls if that service is started.
+The local default host is localhost; public or LAN exposure has not
+been established by this change.
+
+**Historical impact**
 
 A local user or process able to access the development service can retrieve the user collection without application-level authentication.
 
@@ -184,6 +218,7 @@ The JSON Server default host is localhost, so public or LAN exposure has not bee
 
 - Issue #13 — Global Authentication State and Protected Routes.
 - Issue #18 — Membership-Based Restaurant Management API.
+- Issue #15 — Authenticated current-user profile integration.
 - Proposed follow-up — Legacy JSON Server Retirement.
 
 **Verification**
@@ -194,9 +229,9 @@ Unauthenticated requests must not retrieve protected user records.
 
 **Severity:** Medium
 **Classification:** Verified weakness
-**Status:** Open
+**Status:** Remediated in active frontend (Issue #15)
 
-**Evidence**
+**Historical evidence (Issue #27 assessment)**
 
 `src/components/SignUp.vue`:
 
@@ -216,9 +251,27 @@ The browser console logging therefore creates a path for sensitive credential-fi
 
 The actual stored credential values were not inspected.
 
-**Impact**
+**Current state (verified in Issue #15)**
 
-Sensitive account information may remain accessible through browser developer tools, debugging sessions, screenshots or collected diagnostic output.
+The registration component no longer contains console logging calls.
+The obsolete `UsersList.vue` component, which logged the complete
+legacy user collection, has been removed.
+
+A source inspection after the removal found no `console.log`,
+`console.debug`, `console.info`, `console.warn` or `console.error`
+calls anywhere in the active `src/` frontend tree.
+
+The profile component also maps the API response into an explicit
+allowlist before rendering profile data.
+
+The original evidence below describes the implementation at the time
+of the Issue #27 assessment. The active frontend logging path has
+since been remediated. The separate legacy database and JSON Server
+risks remain tracked under F-01 and F-02.
+
+**Historical impact**
+
+The historical frontend logging path could expose sensitive account information through browser developer tools, debugging sessions, screenshots or collected diagnostic output.
 
 **Recommended mitigation**
 
@@ -232,7 +285,8 @@ Sensitive account information may remain accessible through browser developer to
 
 - Issue #9 — Secure User Registration API.
 - Issue #11 — Registration Frontend Integration.
-- Proposed follow-up — Frontend Sensitive Logging Cleanup.
+- Issue #15 — Authenticated profile page and legacy user-list removal.
+- Issue #15 — Removal of legacy frontend user-record logging (completed).
 
 **Verification**
 

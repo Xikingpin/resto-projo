@@ -42,6 +42,11 @@ export function createAuthStore({
     state.error = null;
   }
 
+  // Clear local authentication after the backend rejects the session.
+  function invalidateSession() {
+    clearAuthentication();
+  }
+
   function setAuthenticated(user, csrfToken) {
     if (!isValidAuthenticatedData(user, csrfToken)) {
       throw new Error('The authentication response is incomplete or invalid.');
@@ -186,6 +191,7 @@ export function createAuthStore({
       );
     },
 
+    invalidateSession,
     initialize,
     login,
     logout,

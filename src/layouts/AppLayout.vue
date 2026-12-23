@@ -22,9 +22,9 @@
           > Dashboard </RouterLink>
 
           <RouterLink
-            to="/users"
+            to="/profile"
             class="nav-link"
-          > Users </RouterLink>
+          > Profile </RouterLink>
         </nav>
         <div
           v-if="authState.user"

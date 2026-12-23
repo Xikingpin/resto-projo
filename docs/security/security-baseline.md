@@ -619,6 +619,13 @@ The current repository contains a tracked `db.example.json` template and an igno
 
 The actual legacy password values have not been inspected as part of this assessment.
 
+**Frontend migration status (Issue #15):** The active Vue registration
+and personal-profile flows now use the Express API. The legacy
+`UsersList.vue` component has been removed, and `/users` redirects to
+the protected `/profile` route. JSON Server has not been retired:
+the dependency, development command and legacy data remain subject to
+the decommissioning requirement above.
+
 ## 17. Error Handling and Availability
 
 **Requirement: SEC-ERR-01**
