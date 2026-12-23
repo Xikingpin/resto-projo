@@ -885,3 +885,194 @@ test('expired idle sessions are rejected by the API', async () => {
   assert.equal(result.status, 401);
   assert.equal(result.body.error.code, 'UNAUTHENTICATED');
 });
+
+// ==========================================
+// ISSUE #14: CURRENT USER PROFILE API TESTS
+// ==========================================
+
+async function createProfileSession({ name, email }) {
+  const user = await registerUser({
+    name,
+    email,
+    password: REGISTRATION_PASSWORD,
+  });
+
+  const login = await requestApi('/api/v1/auth/login', {
+    method: 'POST',
+    body: {
+      email,
+      password: REGISTRATION_PASSWORD,
+    },
+  });
+
+  assert.equal(login.status, 200, 'Test user should be able to log in.');
+  assert.ok(login.cookie, 'Login should establish a session cookie.');
+
+  return { user, login };
+}
+
+test('HTTP profile returns the authenticated user with only public profile fields', async () => {
+  const { user, login } = await createProfileSession({
+    name: 'Profile Test User',
+    email: 'profile-test@example.com',
+  });
+
+  const result = await requestApi('/api/v1/users/me', {
+    cookie: login.cookie,
+  });
+
+  assert.equal(result.status, 200);
+
+  assert.deepEqual(Object.keys(result.body), ['data']);
+  assert.deepEqual(Object.keys(result.body.data), ['user']);
+
+  const profile = result.body.data.user;
+
+  assert.deepEqual(
+    Object.keys(profile).sort(),
+    ['created_at', 'email', 'id', 'name', 'updated_at'],
+  );
+
+  assert.equal(profile.id, user.id);
+  assert.equal(profile.name, user.name);
+  assert.equal(profile.email, user.email);
+
+  assert.ok(!Number.isNaN(Date.parse(profile.created_at)));
+  assert.ok(!Number.isNaN(Date.parse(profile.updated_at)));
+
+  assert.equal(Object.hasOwn(profile, 'password'), false);
+  assert.equal(Object.hasOwn(profile, 'password_hash'), false);
+  assert.equal(Object.hasOwn(profile, 'passwordHash'), false);
+});
+
+test('HTTP profile rejects requests without an authenticated session', async () => {
+  const result = await requestApi('/api/v1/users/me');
+
+  assert.equal(result.status, 401);
+
+  assert.deepEqual(result.body, {
+    error: {
+      code: 'UNAUTHENTICATED',
+      message: 'Authentication is required.',
+    },
+  });
+});
+
+test('HTTP profile cannot be switched to another user with a client-supplied ID', async () => {
+  const firstUser = await createProfileSession({
+    name: 'First Profile User',
+    email: 'first-profile@example.com',
+  });
+
+  const secondUser = await registerUser({
+    name: 'Second Profile User',
+    email: 'second-profile@example.com',
+    password: REGISTRATION_PASSWORD,
+  });
+
+  const result = await requestApi(
+    `/api/v1/users/me?id=${encodeURIComponent(secondUser.id)}`,
+    {
+      cookie: firstUser.login.cookie,
+    },
+  );
+
+  assert.equal(result.status, 200);
+  assert.equal(result.body.data.user.id, firstUser.user.id);
+  assert.notEqual(result.body.data.user.id, secondUser.id);
+  assert.equal(result.body.data.user.email, firstUser.user.email);
+});
+
+test('HTTP profile rejects and destroys a session whose user record no longer exists', async () => {
+  const { login } = await createProfileSession({
+    name: 'Missing Profile User',
+    email: 'missing-profile@example.com',
+  });
+
+  const sessionId = sessionIdFromCookie(login.cookie);
+
+  // Use a valid UUID that does not belong to an existing user.
+  // This simulates a stale session without depending on foreign-key behavior.
+  const missingUserId = '00000000-0000-4000-8000-000000000000';
+
+  const updatedSession = await pool.query(
+    `
+      UPDATE public.user_sessions
+      SET sess = jsonb_set(
+        sess::jsonb,
+        '{userId}',
+        to_jsonb($1::text),
+        true
+      )::json
+      WHERE sid = $2
+    `,
+    [missingUserId, sessionId],
+  );
+
+  assert.equal(updatedSession.rowCount, 1);
+
+  const result = await requestApi('/api/v1/users/me', {
+    cookie: login.cookie,
+  });
+
+  assert.equal(result.status, 401);
+
+  assert.deepEqual(result.body, {
+    error: {
+      code: 'UNAUTHENTICATED',
+      message: 'Authentication is required.',
+    },
+  });
+
+  const storedSession = await pool.query(
+    'SELECT sid FROM public.user_sessions WHERE sid = $1',
+    [sessionId],
+  );
+
+  assert.equal(storedSession.rowCount, 0);
+});
+
+test('HTTP profile returns a generic 500 response when the user database lookup fails', async () => {
+  const { login } = await createProfileSession({
+    name: 'Database Failure User',
+    email: 'database-failure-profile@example.com',
+  });
+
+  const originalQuery = pool.query;
+
+  // Fail only the users-table lookup. Session-store database queries
+  // must continue to work so this exercises the authentication lookup.
+  pool.query = async (...args) => {
+    const statement = typeof args[0] === 'string'
+      ? args[0]
+      : args[0]?.text ?? '';
+
+    if (/FROM\s+public\.users/i.test(statement)) {
+      throw new Error('sensitive database details');
+    }
+
+    return originalQuery.apply(pool, args);
+  };
+
+  try {
+    const result = await requestApi('/api/v1/users/me', {
+      cookie: login.cookie,
+    });
+
+    assert.equal(result.status, 500);
+
+    assert.deepEqual(result.body, {
+      error: {
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'An unexpected server error occurred.',
+      },
+    });
+
+    assert.equal(
+      JSON.stringify(result.body).includes('sensitive database details'),
+      false,
+    );
+  } finally {
+    pool.query = originalQuery;
+  }
+});
