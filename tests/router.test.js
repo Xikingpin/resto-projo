@@ -93,6 +93,30 @@ describe('application routes and authentication guards', () => {
     expect(router.currentRoute.value.query.redirect).toBe(destination);
     expect(authMock.initialize).toHaveBeenCalledOnce();
   });
+  it('registers restaurant details as a protected route with its restaurant ID', () => {
+    const route = router.resolve('/restaurants/restaurant-123');
+
+    expect(route.name).toBe('restaurant-details');
+    expect(route.params.id).toBe('restaurant-123');
+    expect(route.meta.requiresAuth).toBe(true);
+  });
+
+  it('redirects unauthenticated users from restaurant details and preserves their destination', async () => {
+    const destination = '/restaurants/restaurant-123?tab=details';
+
+    authMock.state.status = 'unknown';
+    authMock.initialize.mockImplementation(async () => {
+      authMock.state.status = 'unauthenticated';
+      authMock.state.user = null;
+      return 'unauthenticated';
+    });
+
+    await router.push(destination);
+
+    expect(router.currentRoute.value.name).toBe('login');
+    expect(router.currentRoute.value.query.redirect).toBe(destination);
+    expect(authMock.initialize).toHaveBeenCalledOnce();
+  });
   it('redirects unauthenticated users to login and preserves their destination', async () => {
     const destination = '/profile?filter=active';
 

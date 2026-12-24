@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <section
     class="restaurants-page"
     aria-labelledby="restaurants-title"
@@ -16,6 +16,16 @@
         </p>
       </div>
     </header>
+
+    <p
+      v-if="archiveSuccessMessage"
+      class="feedback-message success-message"
+      role="status"
+      aria-live="polite"
+      data-test="restaurant-archive-success"
+    >
+      {{ archiveSuccessMessage }}
+    </p>
 
     <section
       class="restaurant-create-card"
@@ -212,6 +222,17 @@
               </dd>
             </div>
           </dl>
+
+          <RouterLink
+            :to="{
+              name: 'restaurant-details',
+              params: { id: restaurant.id },
+            }"
+            class="restaurant-details-link"
+            data-test="restaurant-details-link"
+          >
+            View details
+          </RouterLink>
         </article>
       </div>
     </section>
@@ -239,11 +260,35 @@ export default {
       loadErrorMessage: null,
       createErrorMessage: null,
       successMessage: null,
+      archiveSuccessMessage: null,
       refreshWarningMessage: null,
     };
   },
 
   mounted() {
+    const routeQuery = this.$route?.query ?? {};
+
+    if (routeQuery.archived === 'success') {
+      this.archiveSuccessMessage =
+        'Restaurant archived successfully. It is no longer in your active restaurant list.';
+
+      const nextQuery = { ...routeQuery };
+      delete nextQuery.archived;
+
+      try {
+        const navigation = this.$router?.replace?.({
+          name: 'restaurants',
+          query: nextQuery,
+        });
+
+        if (navigation && typeof navigation.catch === 'function') {
+          navigation.catch(() => {});
+        }
+      } catch {
+        // Keep the success feedback visible if query cleanup fails.
+      }
+    }
+
     this.loadRestaurants();
   },
 
@@ -754,6 +799,25 @@ export default {
 .status-archived {
   background: #fef2f2;
   color: #991b1b;
+}
+
+.restaurant-details-link {
+  display: inline-block;
+  margin-top: 16px;
+  color: #1d4ed8;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.restaurant-details-link:hover {
+  text-decoration: underline;
+}
+
+.restaurant-details-link:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 3px;
+  border-radius: 3px;
 }
 
 .restaurant-details {
