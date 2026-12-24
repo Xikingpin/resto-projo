@@ -22,6 +22,11 @@
           > Dashboard </RouterLink>
 
           <RouterLink
+            to="/restaurants"
+            class="nav-link"
+          > Restaurants </RouterLink>
+
+          <RouterLink
             to="/profile"
             class="nav-link"
           > Profile </RouterLink>

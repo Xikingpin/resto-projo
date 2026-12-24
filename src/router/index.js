@@ -26,6 +26,11 @@ const routes = [
         component: () => import('../components/UserProfile.vue'),
       },
       {
+        path: 'restaurants',
+        name: 'restaurants',
+        component: () => import('../views/RestaurantsView.vue'),
+      },
+      {
         path: 'users',
         redirect: (to) => ({
           name: 'profile',

@@ -136,6 +136,29 @@ export function createApiClient({
       return request('users/me');
     },
 
+    getRestaurants() {
+      return request('restaurants');
+    },
+
+    async createRestaurant({ name, csrfToken }) {
+      if (
+        typeof csrfToken !== 'string' ||
+        !/^[a-f0-9]{64}$/i.test(csrfToken)
+      ) {
+        throw new TypeError('A valid CSRF token is required to create a restaurant.');
+      }
+
+      return request('restaurants', {
+        method: 'POST',
+        headers: {
+          'X-CSRF-Token': csrfToken,
+        },
+        body: {
+          name,
+        },
+      });
+    },
+
     getCurrentSession() {
       return request('auth/session');
     },
@@ -163,5 +186,7 @@ export const api = createApiClient();
 export const registerUser = (user) => api.registerUser(user);
 export const loginUser = (credentials) => api.loginUser(credentials);
 export const getCurrentUserProfile = () => api.getCurrentUserProfile();
+export const getRestaurants = () => api.getRestaurants();
+export const createRestaurant = (restaurant) => api.createRestaurant(restaurant);
 export const getCurrentSession = () => api.getCurrentSession();
 export const logoutUser = (options) => api.logoutUser(options);
