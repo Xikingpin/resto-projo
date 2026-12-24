@@ -179,11 +179,13 @@ before(async () => {
   assert.equal(rows[0].user, 'resto_projo_app');
 });
 
-// Each test starts with an empty users table.
+// Each test starts with empty restaurant, membership, session, and user tables.
 // DELETE is used because the application role does not have TRUNCATE.
 beforeEach(async () => {
   assert.equal(env.database.name, 'resto_projo_test');
 
+  await pool.query('DELETE FROM public.restaurant_memberships');
+  await pool.query('DELETE FROM public.restaurants');
   await pool.query('DELETE FROM public.user_sessions');
   await pool.query('DELETE FROM public.users');
 });
@@ -202,6 +204,8 @@ after(async () => {
         rows[0].database === 'resto_projo_test' &&
         rows[0].user === 'resto_projo_app'
       ) {
+        await pool.query('DELETE FROM public.restaurant_memberships');
+        await pool.query('DELETE FROM public.restaurants');
         await pool.query('DELETE FROM public.user_sessions');
         await pool.query('DELETE FROM public.users');
       }

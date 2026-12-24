@@ -1,4 +1,4 @@
-﻿# Restaurant and Membership Domain Model
+# Restaurant and Membership Domain Model
 
 **Status:** Proposed architecture for Issue #16
 **Scope:** Domain and database design only. This document does not implement migrations, APIs, invitations, or authorization middleware.
@@ -365,3 +365,129 @@ Those items should be handled by separate issues after this design is reviewed a
 - [x] Tenant isolation and trusted identity requirements are documented.
 - [x] Referential integrity, indexes, and retention rules are specified.
 - [x] Implementation work is explicitly out of scope for this issue.
+## 13. Implemented database schema (Issue #17)
+
+**Implementation status:** Implemented by migration
+`backend/migrations/1798100695810_create-restaurants-and-memberships.js`.
+
+The migration creates `public.restaurants` and
+`public.restaurant_memberships`. It reuses the existing `public.users`
+table and does not add restaurant ownership or restaurant-specific role
+columns to global user records.
+
+### 13.1 Implemented restaurants table
+
+| Column | PostgreSQL type | Required | Default or constraint |
+|---|---|---:|---|
+| `id` | UUID | Yes | `gen_random_uuid()`, primary key |
+| `name` | TEXT | Yes | Must be non-empty and already trimmed |
+| `status` | TEXT | Yes | `active`, `suspended`, or `archived` |
+| `created_by_user_id` | UUID | Yes | Foreign key to `users(id)` |
+| `created_at` | TIMESTAMPTZ | Yes | `CURRENT_TIMESTAMP` |
+| `updated_at` | TIMESTAMPTZ | Yes | `CURRENT_TIMESTAMP`, maintained by trigger |
+
+Restaurant names are not unique. Optional business-profile attributes remain
+deferred. This migration does not introduce address, phone, website,
+description, or branding fields.
+
+### 13.2 Implemented restaurant memberships table
+
+| Column | PostgreSQL type | Required | Default or constraint |
+|---|---|---:|---|
+| `id` | UUID | Yes | `gen_random_uuid()`, primary key |
+| `restaurant_id` | UUID | Yes | Foreign key to `restaurants(id)` |
+| `user_id` | UUID | Yes | Foreign key to `users(id)` |
+| `role` | TEXT | Yes | `owner`, `administrator`, or `staff` |
+| `status` | TEXT | Yes | `pending`, `active`, `suspended`, or `revoked` |
+| `created_by_user_id` | UUID | Yes | Foreign key to `users(id)` |
+| `created_at` | TIMESTAMPTZ | Yes | `CURRENT_TIMESTAMP` |
+| `updated_at` | TIMESTAMPTZ | Yes | `CURRENT_TIMESTAMP`, maintained by trigger |
+| `activated_at` | TIMESTAMPTZ | No | No default |
+| `suspended_at` | TIMESTAMPTZ | No | No default |
+| `revoked_at` | TIMESTAMPTZ | No | No default |
+
+All four foreign-key relationships use `ON DELETE RESTRICT` and
+`ON UPDATE RESTRICT`. Missing referenced restaurants or users are rejected.
+
+### 13.3 Integrity constraints and indexes
+
+The migration implements:
+
+- Non-empty and already-trimmed restaurant names.
+- Valid restaurant lifecycle states.
+- Valid membership roles and lifecycle states.
+- A check requiring Owner memberships to be active.
+- Unique `(restaurant_id, user_id)` membership pairs.
+- Partial unique index `restaurant_memberships_active_owner_per_restaurant_uidx`
+  on `restaurant_id` for active Owner memberships.
+- Index `restaurant_memberships_user_status_idx` on `(user_id, status)`.
+- Index `restaurant_memberships_restaurant_status_role_idx` on
+  `(restaurant_id, status, role)`.
+
+The partial unique index enforces **at most one** active Owner per
+restaurant. The database does not independently guarantee at least one
+Owner. Restaurant creation and ownership transfers must therefore use
+transactions that preserve exactly one active Owner when they commit.
+Initial restaurant creation must insert the restaurant and its Owner
+membership atomically.
+
+### 13.4 Timestamp and database access behavior
+
+Both new tables use the shared PostgreSQL trigger function
+`public.set_restaurant_domain_updated_at()` to maintain `updated_at`
+on updates.
+
+Database migrations run under `resto_projo_migrator`. Application queries
+run under `resto_projo_app`. The migration role's default privileges must
+grant application table CRUD privileges and required sequence privileges
+in every database where migrations are installed.
+
+These grants do not provide tenant authorization. Backend operations must
+still authenticate the caller, verify active restaurant membership and
+role, and scope every restaurant-owned query to the requested restaurant.
+
+### 13.5 Migration and rollback
+
+The migration is version-controlled and reversible:
+
+- `npm run migrate:up` applies pending migrations.
+- `npm run migrate:down` rolls back the latest migration.
+
+**Rollback warning:** The down migration drops `restaurant_memberships`,
+`restaurants`, and the new timestamp function. Dropping these tables deletes
+their restaurant and membership data. Rollback must only be performed as
+part of a controlled recovery plan with an appropriate backup and an
+understanding of the data-loss consequences.
+
+Rollback and reapplication were tested against the isolated
+`resto_projo_test` database. Existing user and session records were
+verified to survive both operations.
+
+### 13.6 Integration tests and CI
+
+Restaurant and membership schema tests are located in:
+
+`backend/tests/restaurant-memberships.schema.test.js`
+
+The tests cover restaurant and membership creation, many-to-many
+relationships, independent roles, duplicate membership rejection,
+foreign keys, required fields, role and status checks, Owner constraints,
+restrictive deletion, and timestamp triggers.
+
+Run the complete backend suite from the repository root:
+
+`npm test --prefix backend`
+
+The test command runs files sequentially against `resto_projo_test`.
+GitHub Actions provisions an isolated PostgreSQL 18 service, creates
+separate database roles, applies migrations, verifies rollback and
+reapplication, and runs the backend tests.
+### 13.7 Immutable creation provenance
+
+The shared `set_restaurant_domain_updated_at()` trigger function also
+protects `created_by_user_id` on both tables. An attempt to change the
+original creator raises PostgreSQL check-violation SQLSTATE `23514`.
+
+The creator fields record historical creation provenance. Ownership changes
+must be represented through membership transactions, not by rewriting
+the restaurant or membership creator fields.

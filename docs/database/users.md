@@ -179,3 +179,21 @@ Migration commands:
 - `npm run migrate:down`
 
 All schema changes must remain version-controlled and reversible where supported.
+## 13. Current integration test coverage (Issue #17)
+
+The global user model continues to be tested in:
+
+`backend/tests/users.repository.test.js`
+
+Restaurant and membership database integrity is additionally tested in:
+
+`backend/tests/restaurant-memberships.schema.test.js`
+
+The complete backend test suite currently contains 65 tests. Run it from
+the repository root with:
+
+`npm test --prefix backend`
+
+The test command uses the isolated `resto_projo_test` database and runs
+test files sequentially. User cleanup removes memberships and restaurants
+before deleting sessions and users, respecting the restrictive foreign keys.
