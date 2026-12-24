@@ -1,5 +1,4 @@
-import { defineConfig } from 'vitest/config';
-import { loadEnv } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import vue from '@vitejs/plugin-vue';
 
 export default defineConfig(({ mode }) => {
@@ -18,11 +17,6 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
         },
       },
-    },
-
-    test: {
-      environment: 'happy-dom',
-      include: ['tests/**/*.test.js'],
     },
   };
 });
