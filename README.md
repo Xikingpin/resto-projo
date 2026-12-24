@@ -89,7 +89,7 @@ http://localhost:3000
 - [ ] Menu management
 - [ ] Order management
 - [ ] Authentication
-- [ ] Automated testing
+- [x] Automated testing
 - [ ] CI/CD pipeline
 
 ## Development Workflow
@@ -97,6 +97,17 @@ http://localhost:3000
 Development follows an issue-driven workflow using GitHub Issues, feature branches, pull requests, and automated testing.
 
 Each feature should have a defined scope, implementation tasks, and acceptance criteria.
+
+## Frontend Testing
+
+Run frontend tests and coverage independently of the development server:
+
+```bash
+npm test
+npm run test:coverage
+```
+
+See [Frontend Testing Guide](docs/frontend/testing.md) for testing conventions, mocking practices, coverage reporting, and development commands.
 
 ## Project Status
 
