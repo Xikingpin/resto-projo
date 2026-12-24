@@ -133,3 +133,128 @@ routes, login redirection, and logout are implemented.
 See [Frontend Authentication State](authentication-state.md) for the
 authentication lifecycle, route protection, session handling, and
 browser security behaviour.
+
+## Restaurant listing and creation
+
+The authenticated application provides a restaurant workspace at:
+
+`/restaurants`
+
+The page is registered beneath the authenticated application layout. The
+global router guard restores the server-side session before allowing access.
+Unauthenticated users are redirected to login, with the requested destination
+preserved.
+
+The primary navigation includes a Restaurants link.
+
+### Shared API client
+
+Restaurant HTTP requests use the shared API client in:
+
+`src/services/api.js`
+
+The page uses these methods:
+
+- `getRestaurants()` sends `GET /api/v1/restaurants`.
+- `createRestaurant({ name, csrfToken })` sends `POST /api/v1/restaurants`.
+
+Requests use the browser Fetch API and include browser credentials so the
+server-side session cookie is sent. Restaurant requests do not use JSON Server.
+
+### Listing accessible restaurants
+
+The list endpoint returns only restaurants accessible to the authenticated
+user through an active membership in an active restaurant.
+
+The frontend expects the response array at:
+
+`data.restaurants`
+
+Before rendering, each record is normalized using an explicit field allowlist:
+
+- `id`
+- `name`
+- `status`
+- `membership_role`
+
+The page displays the restaurant name, lifecycle status, and the current
+user's membership role. Other API response fields and unexpected internal
+properties are not rendered.
+
+An authenticated user with no accessible restaurants receives an empty array.
+The page displays an empty state with guidance to create a restaurant.
+
+### Creating a restaurant
+
+The creation form accepts one field:
+
+`name`
+
+The frontend trims the entered value and rejects an empty name before
+submitting. The backend remains authoritative for request validation.
+
+The request body contains exactly:
+
+    {
+      "name": "Acacia Restaurant"
+    }
+
+The client must not supply restaurant IDs, creator or owner user IDs,
+membership roles, restaurant status, or membership status. The authenticated
+session determines the creator and initial Owner membership.
+
+Restaurant creation is a state-changing operation and requires a CSRF token.
+The page obtains the current token from:
+
+`authStore.state.csrfToken`
+
+The shared API client validates the token and sends it in the
+`X-CSRF-Token` request header. The token remains in the in-memory
+authentication state rather than browser storage.
+
+After a successful creation response, the page displays a success message
+and refreshes the accessible restaurant list. The newly created restaurant
+is retained in the visible list if the follow-up refresh fails, and the
+user receives a separate refresh warning.
+
+Repeated submissions are prevented while a creation request is in progress.
+
+### Loading, error, and session states
+
+The page provides distinct feedback for:
+
+- Initial restaurant-list loading.
+- An empty accessible restaurant list.
+- Restaurant-list request failures and retry.
+- Invalid or empty restaurant names.
+- Successful restaurant creation.
+- Restaurant-creation validation or server failures.
+- Network connection failures.
+- A failed list refresh after successful creation.
+
+Backend or internal exception details are not displayed to users. Network
+failures receive a connection-specific message; other failures use safe,
+general feedback.
+
+An `UNAUTHENTICATED` response or HTTP 401 invalidates the local authentication
+state and redirects the user to login with `/restaurants` as the destination.
+
+### Frontend implementation and tests
+
+The page is implemented in:
+
+`src/views/RestaurantsView.vue`
+
+The page and API behavior are covered by:
+
+- `tests/RestaurantsView.test.js`
+- `tests/api.test.js`
+- `tests/router.test.js`
+- `tests/AppLayout.test.js`
+
+The restaurant interface covers listing and creation only. Restaurant detail,
+editing, archival, staff management, inventory, menus, and orders are outside
+this interface's scope.
+
+See [Restaurant Management API](../api/restaurants.md) for the backend
+request, response, authorization, and error contracts.

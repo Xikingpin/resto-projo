@@ -517,3 +517,219 @@ describe('frontend current-user profile API client', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 });
+
+// ISSUE #19: RESTAURANT API CLIENT TESTS
+
+describe('frontend restaurant API client', () => {
+  it('retrieves accessible restaurants using the shared API client', async () => {
+    const restaurants = [
+      {
+        id: 'restaurant-123',
+        name: 'The Green Fork',
+        status: 'active',
+        created_at: '2026-12-24T10:00:00.000Z',
+        updated_at: '2026-12-24T10:00:00.000Z',
+        membership_role: 'owner',
+      },
+    ];
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        data: {
+          restaurants,
+        },
+      }),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1/',
+      fetchImpl: fetchMock,
+    });
+
+    const result = await client.getRestaurants();
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    const [url, options] = fetchMock.mock.calls[0];
+
+    expect(url).toBe('/api/v1/restaurants');
+    expect(options.method).toBe('GET');
+    expect(options.credentials).toBe('include');
+    expect(options.headers).toEqual({
+      Accept: 'application/json',
+    });
+    expect(options.body).toBeUndefined();
+
+    expect(result.data.restaurants).toEqual(restaurants);
+  });
+
+  it('creates a restaurant with the CSRF token and only the approved name field', async () => {
+    const csrfToken = 'c'.repeat(64);
+
+    const restaurant = {
+      id: 'restaurant-456',
+      name: 'The Green Fork',
+      status: 'active',
+      created_at: '2026-12-24T10:00:00.000Z',
+      updated_at: '2026-12-24T10:00:00.000Z',
+    };
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        data: {
+          restaurant,
+        },
+      }, 201),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1/',
+      fetchImpl: fetchMock,
+    });
+
+    const result = await client.createRestaurant({
+      name: '  The Green Fork  ',
+      csrfToken,
+      role: 'owner',
+      status: 'archived',
+      userId: 'untrusted-user-id',
+    });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    const [url, options] = fetchMock.mock.calls[0];
+
+    expect(url).toBe('/api/v1/restaurants');
+    expect(options.method).toBe('POST');
+    expect(options.credentials).toBe('include');
+
+    expect(options.headers).toEqual({
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrfToken,
+    });
+
+    expect(JSON.parse(options.body)).toEqual({
+      name: '  The Green Fork  ',
+    });
+
+    expect(JSON.parse(options.body)).not.toHaveProperty('role');
+    expect(JSON.parse(options.body)).not.toHaveProperty('status');
+    expect(JSON.parse(options.body)).not.toHaveProperty('userId');
+
+    expect(result.data.restaurant).toEqual(restaurant);
+  });
+
+  it.each([
+    undefined,
+    null,
+    '',
+    'invalid-token',
+    'a'.repeat(63),
+    'g'.repeat(64),
+  ])('rejects restaurant creation without a valid CSRF token', async (csrfToken) => {
+    const fetchMock = vi.fn();
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(
+      client.createRestaurant({
+        name: 'The Green Fork',
+        csrfToken,
+      }),
+    ).rejects.toThrow(
+      'A valid CSRF token is required to create a restaurant.',
+    );
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('converts restaurant validation failures into ApiError', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        error: {
+          code: 'INVALID_RESTAURANT_DATA',
+          message: 'The restaurant name is invalid.',
+        },
+      }, 400),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(
+      client.createRestaurant({
+        name: '',
+        csrfToken: 'd'.repeat(64),
+      }),
+    ).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 400,
+      code: 'INVALID_RESTAURANT_DATA',
+      message: 'The restaurant name is invalid.',
+    });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('preserves backend CSRF rejection as ApiError', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        error: {
+          code: 'CSRF_TOKEN_INVALID',
+          message: 'The CSRF token is invalid.',
+        },
+      }, 403),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(
+      client.createRestaurant({
+        name: 'The Green Fork',
+        csrfToken: 'e'.repeat(64),
+      }),
+    ).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 403,
+      code: 'CSRF_TOKEN_INVALID',
+      message: 'The CSRF token is invalid.',
+    });
+  });
+
+  it('preserves an expired restaurant-list session as UNAUTHENTICATED ApiError', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        error: {
+          code: 'UNAUTHENTICATED',
+          message: 'Authentication is required.',
+        },
+      }, 401),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(
+      client.getRestaurants(),
+    ).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 401,
+      code: 'UNAUTHENTICATED',
+      message: 'Authentication is required.',
+    });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/restaurants');
+  });
+});

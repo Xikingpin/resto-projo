@@ -66,6 +66,7 @@ describe('AppLayout authentication controls', () => {
 
     expect(navigation.find('a[href="/dashboard"]').text().trim()).toBe('Dashboard');
     expect(navigation.find('a[href="/profile"]').text().trim()).toBe('Profile');
+    expect(navigation.find('a[href="/restaurants"]').text().trim()).toBe('Restaurants');
     expect(navigation.find('a[href="/users"]').exists()).toBe(false);
   });
   it('displays the authenticated user name', () => {
