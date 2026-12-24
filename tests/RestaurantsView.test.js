@@ -44,7 +44,7 @@ const validRestaurant = (overrides = {}) => ({
   ...overrides,
 });
 
-function mountRestaurants() {
+function mountRestaurants({ query = {} } = {}) {
   const replace = vi.fn().mockResolvedValue(undefined);
 
   const wrapper = mount(RestaurantsView, {
@@ -52,6 +52,15 @@ function mountRestaurants() {
       mocks: {
         $router: {
           replace,
+        },
+        $route: {
+          query,
+        },
+      },
+      stubs: {
+        RouterLink: {
+          props: ['to'],
+          template: '<a :data-route-name="to.name" :data-restaurant-id="to.params.id"><slot /></a>',
         },
       },
     },
@@ -86,8 +95,8 @@ describe('RestaurantsView', () => {
     mountedWrappers.forEach((wrapper) => wrapper.unmount());
   });
 
-  function createRestaurantsWrapper() {
-    const result = mountRestaurants();
+  function createRestaurantsWrapper(options) {
+    const result = mountRestaurants(options);
     mountedWrappers.push(result.wrapper);
     return result;
   }
@@ -680,4 +689,93 @@ describe('RestaurantsView', () => {
     expect(wrapper.find('[data-test="restaurants-list"]').exists()).toBe(true);
     expect(wrapper.text()).not.toContain('Private refresh diagnostic');
   });
-});
+
+  it('shows the archive success message after returning to the listing', async () => {
+    const { wrapper, replace } = createRestaurantsWrapper({
+      query: {
+        archived: 'success',
+        filter: 'active',
+      },
+    });
+
+    await flushPromises();
+
+    expect(
+      wrapper.find('[data-test="restaurant-archive-success"]').exists(),
+    ).toBe(true);
+
+    expect(
+      wrapper.find('[data-test="restaurant-archive-success"]').text(),
+    ).toBe(
+      'Restaurant archived successfully. It is no longer in your active restaurant list.',
+    );
+
+    expect(replace).toHaveBeenCalledWith({
+      name: 'restaurants',
+      query: {
+        filter: 'active',
+      },
+    });
+
+    await flushPromises();
+
+    expect(restaurantMocks.getRestaurants).toHaveBeenCalledOnce();
+    expect(wrapper.find('[data-test="restaurants-empty"]').exists()).toBe(true);
+  });
+
+  it('does not show archive success feedback without the archive query flag', async () => {
+    const { wrapper, replace } = createRestaurantsWrapper();
+
+    await flushPromises();
+
+    expect(
+      wrapper.find('[data-test="restaurant-archive-success"]').exists(),
+    ).toBe(false);
+
+    expect(replace).not.toHaveBeenCalled();
+    expect(restaurantMocks.getRestaurants).toHaveBeenCalledOnce();
+  });
+  it('provides the correct details route for every accessible restaurant', async () => {
+    restaurantMocks.getRestaurants.mockResolvedValue({
+      data: {
+        restaurants: [
+          {
+            id: 'restaurant-123',
+            name: 'The Green Fork',
+            status: 'active',
+            membership_role: 'owner',
+          },
+          {
+            id: 'restaurant-456',
+            name: 'The Blue Spoon',
+            status: 'active',
+            membership_role: 'staff',
+          },
+        ],
+      },
+    });
+
+    const { wrapper } = createRestaurantsWrapper();
+    await flushPromises();
+
+    const links = wrapper.findAll(
+      '[data-test="restaurant-details-link"]',
+    );
+
+    expect(links).toHaveLength(2);
+
+    expect(links[0].text()).toBe('View details');
+    expect(links[0].attributes('data-route-name')).toBe(
+      'restaurant-details',
+    );
+    expect(links[0].attributes('data-restaurant-id')).toBe(
+      'restaurant-123',
+    );
+
+    expect(links[1].attributes('data-route-name')).toBe(
+      'restaurant-details',
+    );
+    expect(links[1].attributes('data-restaurant-id')).toBe(
+      'restaurant-456',
+    );
+  });});

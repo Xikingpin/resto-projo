@@ -1,4 +1,4 @@
-const DEFAULT_API_BASE_URL = '/api/v1';
+﻿const DEFAULT_API_BASE_URL = '/api/v1';
 
 export class ApiError extends Error {
   constructor(message, { status = null, code = 'API_ERROR' } = {}) {
@@ -13,6 +13,14 @@ function resolveApiBaseUrl() {
   const configuredUrl = import.meta.env?.VITE_API_BASE_URL;
 
   return (configuredUrl || DEFAULT_API_BASE_URL).replace(/\/+$/, '');
+}
+
+function restaurantResourcePath(restaurantId) {
+  if (typeof restaurantId !== 'string' || !restaurantId.trim()) {
+    throw new TypeError('A valid restaurant identifier is required.');
+  }
+
+  return `restaurants/${encodeURIComponent(restaurantId)}`;
 }
 
 export function createApiClient({
@@ -159,6 +167,45 @@ export function createApiClient({
       });
     },
 
+    getRestaurant(restaurantId) {
+      return request(restaurantResourcePath(restaurantId));
+    },
+
+    async updateRestaurant({ restaurantId, name, csrfToken }) {
+      if (
+        typeof csrfToken !== 'string' ||
+        !/^[a-f0-9]{64}$/i.test(csrfToken)
+      ) {
+        throw new TypeError('A valid CSRF token is required to update a restaurant.');
+      }
+
+      return request(restaurantResourcePath(restaurantId), {
+        method: 'PATCH',
+        headers: {
+          'X-CSRF-Token': csrfToken,
+        },
+        body: {
+          name,
+        },
+      });
+    },
+
+    async archiveRestaurant({ restaurantId, csrfToken }) {
+      if (
+        typeof csrfToken !== 'string' ||
+        !/^[a-f0-9]{64}$/i.test(csrfToken)
+      ) {
+        throw new TypeError('A valid CSRF token is required to archive a restaurant.');
+      }
+
+      return request(restaurantResourcePath(restaurantId), {
+        method: 'DELETE',
+        headers: {
+          'X-CSRF-Token': csrfToken,
+        },
+      });
+    },
+
     getCurrentSession() {
       return request('auth/session');
     },
@@ -188,5 +235,8 @@ export const loginUser = (credentials) => api.loginUser(credentials);
 export const getCurrentUserProfile = () => api.getCurrentUserProfile();
 export const getRestaurants = () => api.getRestaurants();
 export const createRestaurant = (restaurant) => api.createRestaurant(restaurant);
+export const getRestaurant = (restaurantId) => api.getRestaurant(restaurantId);
+export const updateRestaurant = (options) => api.updateRestaurant(options);
+export const archiveRestaurant = (options) => api.archiveRestaurant(options);
 export const getCurrentSession = () => api.getCurrentSession();
 export const logoutUser = (options) => api.logoutUser(options);
