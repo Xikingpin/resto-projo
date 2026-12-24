@@ -42,3 +42,194 @@ jobs:
 
       - name: Build application
         run: npm run build
+  backend-integration:
+    name: Backend integration (PostgreSQL 18)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: '.node-version'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+        working-directory: backend
+
+      - name: Create isolated database roles and database
+        working-directory: backend
+        run: |
+          node --input-type=module <<'NODE'
+          import pg from 'pg';
+
+          const admin = new pg.Pool({
+            host: '127.0.0.1',
+            port: 5432,
+            database: 'postgres',
+            user: 'postgres',
+            password: 'postgres',
+            max: 1,
+          });
+
+          try {
+            await admin.query(`
+              CREATE ROLE resto_projo_migrator
+              WITH LOGIN PASSWORD 'ci-migrator-password'
+            `);
+
+            await admin.query(`
+              CREATE ROLE resto_projo_app
+              WITH LOGIN PASSWORD 'ci-app-password'
+            `);
+
+            await admin.query(`
+              CREATE DATABASE resto_projo_test
+              OWNER resto_projo_migrator
+            `);
+
+            await admin.query(`
+              GRANT CONNECT ON DATABASE resto_projo_test
+              TO resto_projo_app
+            `);
+          } finally {
+            await admin.end();
+          }
+
+          const migrator = new pg.Pool({
+            host: '127.0.0.1',
+            port: 5432,
+            database: 'resto_projo_test',
+            user: 'resto_projo_migrator',
+            password: 'ci-migrator-password',
+            max: 1,
+          });
+
+          try {
+            await migrator.query(`
+              GRANT USAGE ON SCHEMA public
+              TO resto_projo_app
+            `);
+
+            await migrator.query(`
+              ALTER DEFAULT PRIVILEGES IN SCHEMA public
+              GRANT SELECT, INSERT, UPDATE, DELETE
+              ON TABLES TO resto_projo_app
+            `);
+
+            await migrator.query(`
+              ALTER DEFAULT PRIVILEGES IN SCHEMA public
+              GRANT USAGE, SELECT
+              ON SEQUENCES TO resto_projo_app
+            `);
+          } finally {
+            await migrator.end();
+          }
+
+          console.log('PASS: Isolated database and roles created.');
+          NODE
+
+      - name: Create isolated backend environment files
+        working-directory: backend
+        run: |
+          cat > .env.migrate <<'EOF'
+          DB_HOST=127.0.0.1
+          DB_PORT=5432
+          DB_NAME=resto_projo_test
+          DB_MIGRATOR_USER=resto_projo_migrator
+          DB_MIGRATOR_PASSWORD=ci-migrator-password
+          EOF
+
+          cat > .env.test <<EOF
+          NODE_ENV=test
+          DB_HOST=127.0.0.1
+          DB_PORT=5432
+          DB_NAME=resto_projo_test
+          DB_APP_USER=resto_projo_app
+          DB_APP_PASSWORD=ci-app-password
+          SESSION_SECRET=$(openssl rand -hex 64)
+          EOF
+
+          echo "PASS: Isolated backend environment files created."
+
+      - name: Apply all database migrations
+        run: npm run migrate:up
+        working-directory: backend
+
+      - name: Roll back latest migration and verify existing tables
+        working-directory: backend
+        run: |
+          set -euo pipefail
+
+          npm run migrate:down
+
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import pg from 'pg';
+          import config from './migrations.config.mjs';
+
+          const pool = new pg.Pool({
+            ...config['database-url-var'],
+            max: 1,
+          });
+
+          try {
+            const { rows } = await pool.query(`
+              SELECT
+                current_database() AS database_name,
+
+                (
+                  SELECT COUNT(*)::integer
+                  FROM migrations.pgmigrations
+                  WHERE name = '1798100695810_create-restaurants-and-memberships'
+                ) AS new_migration_count,
+
+                to_regclass('public.users') IS NOT NULL AS users_exists,
+                to_regclass('public.user_sessions') IS NOT NULL AS sessions_exists,
+                to_regclass('public.restaurants') IS NOT NULL AS restaurants_exists,
+                to_regclass('public.restaurant_memberships') IS NOT NULL AS memberships_exists;
+            `);
+
+            const state = rows[0];
+
+            assert.equal(state.database_name, 'resto_projo_test');
+            assert.equal(state.new_migration_count, 0);
+            assert.equal(state.users_exists, true);
+            assert.equal(state.sessions_exists, true);
+            assert.equal(state.restaurants_exists, false);
+            assert.equal(state.memberships_exists, false);
+
+            console.log('PASS: Rollback removed only the new schema.');
+            console.log('PASS: Existing users and sessions tables remain.');
+          } finally {
+            await pool.end();
+          }
+          NODE
+
+      - name: Reapply restaurant and membership migration
+        run: npm run migrate:up
+        working-directory: backend
+
+      - name: Run backend integration tests
+        run: npm test
+        working-directory: backend
