@@ -96,6 +96,59 @@ refactor: simplify signup component
 test: add restaurant registration tests
 ```
 
+## Continuous Integration
+
+Resto Pro uses GitHub Actions to validate frontend and backend changes. The workflow is defined in `.github/workflows/ci.yml` and runs on:
+
+- Pushes to `main`.
+- Pull requests targeting `main`.
+- Manual execution through the **Actions** tab using `workflow_dispatch`.
+
+### Node.js version
+
+CI uses the Node.js version pinned in `.node-version` (currently `26.15.1`). Both root and backend package manifests require Node.js `>=26.15.1 <27`. This follows the Node.js 26 runtime selected in [ADR-0001](docs/architecture/0001-backend-architecture.md). Use the repository-pinned version when running checks locally.
+
+### CI jobs and required status check
+
+The workflow runs frontend and backend checks independently:
+
+- **Frontend checks:** Installs root dependencies with `npm ci`, runs frontend tests with `npm test`, runs project-wide ESLint with `npm run lint`, and builds the production frontend with `npm run build`. The root ESLint configuration covers JavaScript, module, and Vue files across the repository, including backend source and tests.
+- **Backend integration (PostgreSQL 18):** Installs backend dependencies with `npm ci` using `backend/package-lock.json`, starts an ephemeral PostgreSQL 18 service, provisions the isolated `resto_projo_test` database and separate migration and application roles, verifies migration rollback and reapplication, and runs `npm test`.
+
+The **Lint and Build** job is the final aggregate status check. It depends on both frontend and backend jobs and fails unless both succeed. Keep the required `Lint and Build` status check in the `main` branch protection rules or ruleset. Do not replace it with only the frontend job: backend failures must also block merging.
+
+CI uses temporary credentials and a generated session secret for its isolated PostgreSQL service. It does not require production credentials or a production database. Test failures cause their job and the aggregate required status check to fail.
+
+### Running the CI checks locally
+
+From the repository root, run the frontend tests, lint, and production build:
+
+```bash
+npm ci
+npm test
+npm run lint
+npm run build
+```
+
+For backend integration tests, first provision a dedicated isolated PostgreSQL test database and configure `backend/.env.migrate` and `backend/.env.test` to use that database with the appropriate separate migration and application roles.
+
+Then run:
+
+```bash
+cd backend
+npm ci
+npm run migrate:up
+npm test
+```
+
+**Database safety:** The migration command loads `.env.migrate`, while backend tests load `.env.test`. Verify both files point to the isolated test database before running migrations or tests. Never point test configuration at development or production data.
+
+See the [Frontend Testing Guide](docs/frontend/testing.md) and [Backend Testing Guide](backend/docs/testing.md) for detailed environment setup, test conventions, and coverage commands.
+
+### Troubleshooting failed checks
+
+Open the pull request's **Checks** tab, select the failed job, and inspect the failing step's logs. A failed installation, test, lint, migration, or build step must be fixed before the aggregate `Lint and Build` status check can pass.
+
 ## Pull Request Process
 
 1. Push your branch to your fork.

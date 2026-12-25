@@ -19,8 +19,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  quality-checks:
-    name: Lint and Build
+  frontend:
+    name: Frontend checks
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -36,6 +36,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Run frontend tests
+        run: npm test
 
       - name: Run ESLint
         run: npm run lint
@@ -233,3 +236,29 @@ jobs:
       - name: Run backend integration tests
         run: npm test
         working-directory: backend
+  quality-checks:
+    name: Lint and Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    needs:
+      - frontend
+      - backend-integration
+    if: always()
+
+    steps:
+      - name: Verify all CI jobs succeeded
+        env:
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          BACKEND_RESULT: ${{ needs.backend-integration.result }}
+        run: |
+          if [ "$FRONTEND_RESULT" != "success" ]; then
+            echo "::error::Frontend checks did not succeed: $FRONTEND_RESULT"
+            exit 1
+          fi
+
+          if [ "$BACKEND_RESULT" != "success" ]; then
+            echo "::error::Backend integration checks did not succeed: $BACKEND_RESULT"
+            exit 1
+          fi
+
+          echo "PASS: Frontend and backend CI jobs succeeded."
