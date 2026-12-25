@@ -13,7 +13,9 @@
     "test:coverage": "node -e \"require('node:fs').mkdirSync('coverage', { recursive: true })\" && node --env-file=.env.test --experimental-test-coverage --test --test-concurrency=1 --test-coverage-include=src/**/*.js --test-coverage-include-all --test-reporter=spec --test-reporter=lcov --test-reporter-destination=stdout --test-reporter-destination=coverage/lcov.info",
     "migrate:create": "node-pg-migrate create --config-file migrations.config.mjs",
     "migrate:up": "node-pg-migrate up --config-file migrations.config.mjs",
-    "migrate:down": "node-pg-migrate down --config-file migrations.config.mjs"
+    "migrate:down": "node-pg-migrate down --config-file migrations.config.mjs",
+    "migrate:e2e:up": "node-pg-migrate up --config-file migrations.e2e.config.mjs",
+    "start:e2e": "node scripts/start-e2e.js"
   },
   "dependencies": {
     "argon2": "^0.45.3",

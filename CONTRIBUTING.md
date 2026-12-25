@@ -145,6 +145,12 @@ npm test
 
 See the [Frontend Testing Guide](docs/frontend/testing.md) and [Backend Testing Guide](backend/docs/testing.md) for detailed environment setup, test conventions, and coverage commands.
 
+
+### Browser end-to-end testing
+
+The Playwright browser suite is maintained separately from frontend and backend unit and integration tests. To configure the local E2E PostgreSQL database, install Chromium, run browser tests, and inspect failure diagnostics, follow the [End-to-End Browser Testing Guide](docs/testing/end-to-end.md).
+
+The current E2E infrastructure is for local execution and preparation for a later CI integration. Do not use development, backend integration, or production credentials or databases for browser tests.
 ### Troubleshooting failed checks
 
 Open the pull request's **Checks** tab, select the failed job, and inspect the failing step's logs. A failed installation, test, lint, migration, or build step must be fixed before the aggregate `Lint and Build` status check can pass.
