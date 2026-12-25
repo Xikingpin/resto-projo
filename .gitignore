@@ -38,3 +38,5 @@ dist/
 
 # Generated frontend test coverage reports
 /coverage/
+# Backend test coverage reports
+/backend/coverage/
