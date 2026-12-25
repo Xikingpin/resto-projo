@@ -109,6 +109,17 @@ npm run test:coverage
 
 See [Frontend Testing Guide](docs/frontend/testing.md) for testing conventions, mocking practices, coverage reporting, and development commands.
 
+## Backend Testing
+
+Run backend tests and coverage from the `backend` directory:
+
+```bash
+npm test
+npm run test:coverage
+```
+
+See the [Backend Testing Guide](backend/docs/testing.md) for test database configuration, isolation safeguards, testing conventions, and coverage details.
+
 ## Project Status
 
 Under active development.

@@ -1,14 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import {
-  after,
-  before,
-  beforeEach,
-  test,
-} from 'node:test';
+import { test } from 'node:test';
 
-import { env } from '../src/config/env.js';
 import pool from '../src/database/pool.js';
+import { registerDatabaseTestHooks } from './helpers/database.js';
 
 import {
   RestaurantServiceError,
@@ -71,12 +66,7 @@ async function createMembership({
   return rows[0];
 }
 
-async function clearDatabase() {
-  await pool.query('DELETE FROM public.restaurant_memberships');
-  await pool.query('DELETE FROM public.restaurants');
-  await pool.query('DELETE FROM public.user_sessions');
-  await pool.query('DELETE FROM public.users');
-}
+
 
 function assertNotFound(error) {
   assert.ok(error instanceof RestaurantServiceError);
@@ -156,55 +146,7 @@ async function captureRestaurantInsertError(sqlState) {
   }
 }
 
-// Protect non-test database environments.
-before(async () => {
-  assert.equal(env.nodeEnv, 'test');
-  assert.equal(env.database.name, 'resto_projo_test');
-
-  const { rows } = await pool.query(`
-    SELECT
-      current_database() AS database,
-      current_user AS database_user,
-      to_regclass('public.restaurants') IS NOT NULL
-        AS restaurants_exists,
-      to_regclass('public.restaurant_memberships') IS NOT NULL
-        AS memberships_exists
-  `);
-
-  assert.equal(rows[0].database, 'resto_projo_test');
-  assert.equal(rows[0].database_user, 'resto_projo_app');
-  assert.equal(rows[0].restaurants_exists, true);
-  assert.equal(rows[0].memberships_exists, true);
-});
-
-beforeEach(async () => {
-  assert.equal(env.database.name, 'resto_projo_test');
-  await clearDatabase();
-});
-
-after(async () => {
-  try {
-    if (
-      env.nodeEnv === 'test'
-      && env.database.name === 'resto_projo_test'
-    ) {
-      const { rows } = await pool.query(`
-        SELECT
-          current_database() AS database,
-          current_user AS database_user
-      `);
-
-      if (
-        rows[0].database === 'resto_projo_test'
-        && rows[0].database_user === 'resto_projo_app'
-      ) {
-        await clearDatabase();
-      }
-    }
-  } finally {
-    await pool.end();
-  }
-});
+registerDatabaseTestHooks();
 
 test('creates a restaurant and returns its initial Owner role', async () => {
   const owner = await createUser('Service Creation Owner');

@@ -1,10 +1,10 @@
 import app from '../src/app.js';
 import assert from 'node:assert/strict';
 import argon2 from 'argon2';
-import { after, before, beforeEach, test } from 'node:test';
+import { test } from 'node:test';
 
-import { env } from '../src/config/env.js';
 import pool from '../src/database/pool.js';
+import { registerDatabaseTestHooks } from './helpers/database.js';
 
 import {
   registerUser,
@@ -165,55 +165,7 @@ const DEFAULT_USER = {
   passwordHash: TEST_PASSWORD_HASH,
 };
 
-// Prevent tests from accidentally modifying development data.
-before(async () => {
-  assert.equal(env.nodeEnv, 'test');
-  assert.equal(env.database.name, 'resto_projo_test');
-
-  const { rows } = await pool.query(`
-    SELECT current_database() AS database,
-           current_user AS user
-  `);
-
-  assert.equal(rows[0].database, 'resto_projo_test');
-  assert.equal(rows[0].user, 'resto_projo_app');
-});
-
-// Each test starts with empty restaurant, membership, session, and user tables.
-// DELETE is used because the application role does not have TRUNCATE.
-beforeEach(async () => {
-  assert.equal(env.database.name, 'resto_projo_test');
-
-  await pool.query('DELETE FROM public.restaurant_memberships');
-  await pool.query('DELETE FROM public.restaurants');
-  await pool.query('DELETE FROM public.user_sessions');
-  await pool.query('DELETE FROM public.users');
-});
-
-after(async () => {
-  try {
-    if (
-      env.nodeEnv === 'test' &&
-      env.database.name === 'resto_projo_test'
-    ) {
-      const { rows } = await pool.query(
-        'SELECT current_database() AS database, current_user AS user',
-      );
-
-      if (
-        rows[0].database === 'resto_projo_test' &&
-        rows[0].user === 'resto_projo_app'
-      ) {
-        await pool.query('DELETE FROM public.restaurant_memberships');
-        await pool.query('DELETE FROM public.restaurants');
-        await pool.query('DELETE FROM public.user_sessions');
-        await pool.query('DELETE FROM public.users');
-      }
-    }
-  } finally {
-    await pool.end();
-  }
-});
+registerDatabaseTestHooks();
 
 test('creates a user with normalized values and generated fields', async () => {
   const user = await createUser({
