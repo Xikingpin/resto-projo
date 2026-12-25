@@ -8,6 +8,8 @@ export default [
       'dist/**',
       'node_modules/**',
       'coverage/**',
+      'playwright-report/**',
+      'test-results/**',
     ],
   },
 

@@ -120,6 +120,16 @@ npm run test:coverage
 
 See the [Backend Testing Guide](backend/docs/testing.md) for test database configuration, isolation safeguards, testing conventions, and coverage details.
 
+
+## Browser End-to-End Testing
+
+Resto Pro uses Playwright and Chromium for automated browser-level testing. Run the E2E suite from the repository root:
+
+```bash
+npm run test:e2e
+```
+
+The E2E suite starts the frontend and backend automatically and uses a dedicated PostgreSQL database. See the [End-to-End Browser Testing Guide](docs/testing/end-to-end.md) for first-time database setup, environment configuration, test conventions, fixtures, cleanup, and debugging.
 ## Project Status
 
 Under active development.

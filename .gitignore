@@ -40,3 +40,8 @@ dist/
 /coverage/
 # Backend test coverage reports
 /backend/coverage/
+# Playwright browser testing artifacts
+/test-results/
+/playwright-report/
+!.env.e2e.example
+!.env.e2e.migrate.example
