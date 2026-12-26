@@ -137,6 +137,49 @@ export async function assertE2EDatabaseIdentity(queryable) {
   });
 }
 
+export async function resetE2EAuthRateLimits(pool) {
+  const client = await pool.connect();
+  let transactionStarted = false;
+
+  try {
+    // Verify the exact E2E database and least-privilege role
+    // on the same connection used for the destructive operation.
+    await assertE2EDatabaseIdentity(client);
+
+    await client.query('BEGIN');
+    transactionStarted = true;
+
+    const deleted = await client.query(
+      'DELETE FROM public.auth_rate_limits',
+    );
+
+    const remaining = await client.query(
+      'SELECT COUNT(*)::integer AS count FROM public.auth_rate_limits',
+    );
+
+    if (remaining.rows[0].count !== 0) {
+      throw new Error('E2E authentication rate-limit reset was incomplete.');
+    }
+
+    await client.query('COMMIT');
+    transactionStarted = false;
+
+    return deleted.rowCount;
+  } catch (error) {
+    if (transactionStarted) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // Preserve the original reset error.
+      }
+    }
+
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export async function cleanupE2ECreatedUsers(pool, userIds) {
   if (!Array.isArray(userIds)) {
     throw new TypeError('E2E cleanup requires an array of created user IDs.');

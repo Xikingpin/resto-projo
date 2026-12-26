@@ -1,5 +1,9 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import {
+  createE2EDatabasePool,
+  resetE2EAuthRateLimits,
+} from './e2e-test-database.js';
 
 const environmentPath = fileURLToPath(
   new URL('../.env.e2e', import.meta.url),
@@ -88,6 +92,21 @@ for (const [name, value] of Object.entries(environment)) {
 
   process.env[name] = value;
 }
+
+const e2eDatabasePool = createE2EDatabasePool();
+let removedRateLimitRecords;
+
+try {
+  removedRateLimitRecords = await resetE2EAuthRateLimits(e2eDatabasePool);
+} finally {
+  await e2eDatabasePool.end();
+}
+
+console.log(
+  'E2E authentication rate-limit state reset; removed '
+    + removedRateLimitRecords
+    + ' records.',
+);
 
 console.log('E2E environment identity validated.');
 console.log('Starting Resto Pro backend in isolated test mode.');

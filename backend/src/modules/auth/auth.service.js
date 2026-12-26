@@ -3,6 +3,7 @@ import argon2 from 'argon2';
 
 import { findUserCredentialsByEmail } from './auth.repository.js';
 import { createUser } from '../users/users.repository.js';
+import { runArgon2Operation } from './argon2-work-queue.js';
 
 const ARGON2_OPTIONS = {
   type: argon2.argon2id,
@@ -13,9 +14,8 @@ const ARGON2_OPTIONS = {
 
 // A one-time dummy hash lets unknown accounts receive a password
 // verification operation too, reducing account-enumeration timing differences.
-const DUMMY_PASSWORD_HASH_PROMISE = argon2.hash(
-  randomBytes(32),
-  ARGON2_OPTIONS,
+const DUMMY_PASSWORD_HASH_PROMISE = runArgon2Operation(
+  () => argon2.hash(randomBytes(32), ARGON2_OPTIONS),
 );
 
 export class RegistrationError extends Error {
@@ -35,7 +35,9 @@ export class AuthenticationError extends Error {
 }
 
 export async function registerUser({ name, email, password }) {
-  const passwordHash = await argon2.hash(password, ARGON2_OPTIONS);
+  const passwordHash = await runArgon2Operation(
+    () => argon2.hash(password, ARGON2_OPTIONS),
+  );
 
   try {
     return await createUser({
@@ -64,14 +66,15 @@ export async function authenticateUser({ email, password }) {
   if (!credentials) {
     const dummyHash = await DUMMY_PASSWORD_HASH_PROMISE;
 
-    await argon2.verify(dummyHash, password);
+    await runArgon2Operation(
+      () => argon2.verify(dummyHash, password),
+    );
 
     throw new AuthenticationError();
   }
 
-  const passwordMatches = await argon2.verify(
-    credentials.password_hash,
-    password,
+  const passwordMatches = await runArgon2Operation(
+    () => argon2.verify(credentials.password_hash, password),
   );
 
   if (!passwordMatches) {

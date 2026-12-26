@@ -2,6 +2,15 @@ import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 
 import { env } from '../../config/env.js';
+import { Argon2CapacityError } from './argon2-work-queue.js';
+
+import {
+  consumeLoginAttempt,
+  releaseLoginAttempt,
+  clearLoginFailureCounter,
+  sendRateLimitExceededResponse,
+  sendRateLimitUnavailable,
+} from './auth-rate-limiter.js';
 
 import {
   loginSchema,
@@ -72,6 +81,10 @@ router.post('/register', async (req, res, next) => {
       },
     });
   } catch (error) {
+    if (error instanceof Argon2CapacityError) {
+      return sendRateLimitUnavailable(res);
+    }
+
     if (error instanceof RegistrationError) {
       return res.status(409).json({
         error: {
@@ -98,9 +111,62 @@ router.post('/login', async (req, res, next) => {
     });
   }
 
-  try {
-    const user = await authenticateUser(validation.data);
+  // Atomically reserve an attempt before expensive password verification.
+  // Concurrent requests for this IP/email pair cannot all pass a read-then-write check.
+  let attemptLimit;
 
+  try {
+    attemptLimit = await consumeLoginAttempt(
+      req,
+      validation.data.email,
+    );
+  } catch {
+    return sendRateLimitUnavailable(res);
+  }
+
+  if (attemptLimit) {
+    return sendRateLimitExceededResponse(res, attemptLimit);
+  }
+
+  let user;
+
+  try {
+    user = await authenticateUser(validation.data);
+  } catch (error) {
+    if (error instanceof AuthenticationError) {
+      // The attempt was already consumed. Keep it for invalid credentials.
+      return res.status(401).json({
+        error: {
+          code: error.code,
+          message: error.message,
+        },
+      });
+    }
+
+    // Infrastructure errors and Argon2 capacity rejection are not
+    // incorrect-password attempts. Refund only this reservation so
+    // previous failed-password attempts remain counted.
+    try {
+      await releaseLoginAttempt(req, validation.data.email);
+    } catch {
+      return sendRateLimitUnavailable(res);
+    }
+
+    if (error instanceof Argon2CapacityError) {
+      return sendRateLimitUnavailable(res);
+    }
+
+    return next(error);
+  }
+
+  // A verified login clears the per-IP/email failed-attempt counter.
+  try {
+    await clearLoginFailureCounter(req, validation.data.email);
+  } catch {
+    return sendRateLimitUnavailable(res);
+  }
+
+  try {
     // Regenerate the session identifier after authentication
     // to prevent session fixation.
     await regenerateSession(req);
@@ -120,25 +186,16 @@ router.post('/login', async (req, res, next) => {
 
     // Persist before responding, so subsequent requests can use it.
     await saveSession(req);
-
-    return res.status(200).json({
-      data: {
-        user,
-        csrf_token: req.session.csrfToken,
-      },
-    });
   } catch (error) {
-    if (error instanceof AuthenticationError) {
-      return res.status(401).json({
-        error: {
-          code: error.code,
-          message: error.message,
-        },
-      });
-    }
-
     return next(error);
   }
+
+  return res.status(200).json({
+    data: {
+      user,
+      csrf_token: req.session.csrfToken,
+    },
+  });
 });
 
 // Retrieve the currently authenticated user and CSRF token.

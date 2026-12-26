@@ -545,7 +545,15 @@ Limits must account for legitimate shared networks and business environments.
 
 A multi-instance deployment must use rate-limit state that is shared or coordinated across instances.
 
-Registration and authentication throttling are tracked in Issue #28.
+Issue #28 has implemented initial registration and login abuse-protection controls.
+
+The current defaults are 60 login requests per IP per 900 seconds, 10 registration requests per IP per 3,600 seconds, and five failed login attempts per IP/normalized-email pair per 900 seconds.
+
+Shared counter state is stored in PostgreSQL. Counter identifiers use HMAC-derived digests, and failed-login throttling does not create a global account lockout.
+
+Argon2 operations are bounded per process, with two active operations and eight waiting operations by default. A full queue or unavailable rate-limit store fails closed with a generic HTTP 503 response.
+
+Production proxy configuration, Argon2 capacity benchmarking, deployment-level multi-instance verification and operational monitoring remain release-readiness checks. SEC-RATE-01 remains mandatory until these controls have been verified in the intended deployment environment.
 
 ## 14. Dependency and Supply-Chain Security
 

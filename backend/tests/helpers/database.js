@@ -55,18 +55,24 @@ async function verifyTestDatabaseSchema() {
       to_regclass('public.user_sessions') IS NOT NULL
         AS sessions_exists,
       to_regclass('public.users') IS NOT NULL
-        AS users_exists
+        AS users_exists,
+      to_regclass('public.auth_rate_limits') IS NOT NULL
+        AS rate_limits_exists
   `);
 
   assert.equal(rows[0]?.memberships_exists, true);
   assert.equal(rows[0]?.restaurants_exists, true);
   assert.equal(rows[0]?.sessions_exists, true);
   assert.equal(rows[0]?.users_exists, true);
+  assert.equal(rows[0]?.rate_limits_exists, true);
 }
 
 export async function clearTestDatabase() {
   // Re-check the actual connection immediately before destructive cleanup.
   await assertTestDatabaseConnection();
+
+  // Rate-limit counters are test state and must not leak between tests.
+  await pool.query('DELETE FROM public.auth_rate_limits');
 
   // Respect foreign-key dependencies and application-role permissions.
   await pool.query('DELETE FROM public.restaurant_memberships');

@@ -1,4 +1,5 @@
 import app from '../src/app.js';
+import { requestApp } from './helpers/http.js';
 import assert from 'node:assert/strict';
 import argon2 from 'argon2';
 import { test } from 'node:test';
@@ -20,47 +21,25 @@ import {
 } from '../src/modules/users/users.repository.js';
 
 async function postRegistrationRequest(body) {
-  const server = app.listen(0, '127.0.0.1');
+  const requestBody = typeof body === 'string'
+    ? body
+    : JSON.stringify(body);
 
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.once('listening', resolve);
+  const response = await requestApp(app, '/api/v1/auth/register', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      connection: 'close',
+    },
+    body: requestBody,
   });
 
-  const { port } = server.address();
+  const responseText = await response.text();
 
-  try {
-    const response = await fetch(
-      `http://127.0.0.1:${port}/api/v1/auth/register`,
-      {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          connection: 'close',
-        },
-        body: typeof body === 'string'
-          ? body
-          : JSON.stringify(body),
-      },
-    );
-
-    const responseText = await response.text();
-
-    return {
-      status: response.status,
-      body: responseText ? JSON.parse(responseText) : null,
-    };
-  } finally {
-    await new Promise((resolve, reject) => {
-      server.close((error) => {
-        if (error) {
-          reject(error);
-        } else {
-          resolve();
-        }
-      });
-    });
-  }
+  return {
+    status: response.status,
+    body: responseText ? JSON.parse(responseText) : null,
+  };
 }
 
 async function requestApi(path, options = {}) {
@@ -71,64 +50,42 @@ async function requestApi(path, options = {}) {
     headers = {},
   } = options;
 
-  const server = app.listen(0, '127.0.0.1');
+  const requestHeaders = {
+    connection: 'close',
+    ...headers,
+  };
 
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.once('listening', resolve);
+  if (body !== undefined) {
+    requestHeaders['content-type'] = 'application/json';
+  }
+
+  if (cookie) {
+    requestHeaders.cookie = cookie;
+  }
+
+  const requestBody = body === undefined
+    ? undefined
+    : typeof body === 'string'
+      ? body
+      : JSON.stringify(body);
+
+  const response = await requestApp(app, path, {
+    method,
+    headers: requestHeaders,
+    body: requestBody,
   });
 
-  const { port } = server.address();
+  const responseText = await response.text();
+  const setCookie = response.headers.get('set-cookie');
 
-  try {
-    const requestHeaders = {
-      connection: 'close',
-      ...headers,
-    };
-
-    if (body !== undefined) {
-      requestHeaders['content-type'] = 'application/json';
-    }
-
-    if (cookie) {
-      requestHeaders.cookie = cookie;
-    }
-
-    const response = await fetch(
-      `http://127.0.0.1:${port}${path}`,
-      {
-        method,
-        headers: requestHeaders,
-        body: body === undefined
-          ? undefined
-          : typeof body === 'string'
-            ? body
-            : JSON.stringify(body),
-      },
-    );
-
-    const responseText = await response.text();
-    const setCookie = response.headers.get('set-cookie');
-
-    return {
-      status: response.status,
-      body: responseText ? JSON.parse(responseText) : null,
-      setCookie,
-      cookie: setCookie
-        ? setCookie.split(';', 1)[0]
-        : null,
-    };
-  } finally {
-    await new Promise((resolve, reject) => {
-      server.close((error) => {
-        if (error) {
-          reject(error);
-        } else {
-          resolve();
-        }
-      });
-    });
-  }
+  return {
+    status: response.status,
+    body: responseText ? JSON.parse(responseText) : null,
+    setCookie,
+    cookie: setCookie
+      ? setCookie.split(';', 1)[0]
+      : null,
+  };
 }
 
 function sessionIdFromCookie(cookie) {
@@ -489,8 +446,18 @@ test("HTTP registration returns 413 when the request body is too large", async (
 test('HTTP registration returns a generic 500 response without exposing internal errors', async () => {
   const originalQuery = pool.query;
 
-  pool.query = async () => {
-    throw new Error('sensitive database details');
+  pool.query = async (...args) => {
+    const [query] = args;
+    const sql = typeof query === 'string' ? query : query?.text;
+
+    if (
+      typeof sql === 'string' &&
+      /\bINSERT\s+INTO\s+public\.users\b/i.test(sql)
+    ) {
+      throw new Error('sensitive database details');
+    }
+
+    return originalQuery.apply(pool, args);
   };
 
   try {

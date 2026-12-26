@@ -1,11 +1,28 @@
 import express from 'express';
+import { env } from './config/env.js';
 import { sessionMiddleware } from './modules/auth/session.middleware.js';
+import {
+  limitLoginByIp,
+  limitRegistrationByIp,
+} from './modules/auth/auth-rate-limiter.js';
 import pool from './database/pool.js';
 import authRouter from './modules/auth/auth.routes.js';
 import usersRouter from './modules/users/users.routes.js';
 import restaurantsRouter from './modules/restaurants/restaurants.routes.js';
 
 const app = express();
+
+// Trust only explicitly configured proxy networks.
+// An empty configuration disables all forwarded-header trust.
+app.set(
+  'trust proxy',
+  env.trustedProxyCidrs.length > 0 ? env.trustedProxyCidrs : false,
+);
+
+// Apply authentication IP limits before body parsing and session access.
+// These route-specific checks use req.ip and shared PostgreSQL state.
+app.post('/api/v1/auth/register', limitRegistrationByIp);
+app.post('/api/v1/auth/login', limitLoginByIp);
 
 // Limit JSON request bodies to 16 KiB.
 app.use(express.json({ limit: '16kb' }));
