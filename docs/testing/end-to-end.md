@@ -193,7 +193,7 @@ The current disposable-user fixture:
 
 The database helper verifies the database name, application role, PostgreSQL port, and restricted role privileges before cleanup. Do not replace targeted cleanup with an unqualified deletion of application records.
 
-Restaurant tests can extend the existing fixtures. Keep test accounts and generated records isolated to the E2E database.
+Restaurant tests use `e2e/fixtures/restaurant-fixtures.js`, which extends the authenticated-user fixtures. It creates and signs in a restaurant Owner and provides read-only PostgreSQL helpers for inspecting restaurant and membership records. The inherited account fixture handles cleanup of records associated with its test accounts.
 
 ### Authentication journey coverage
 
@@ -216,7 +216,31 @@ The authentication journeys cover:
 | `protected-profile.e2e.js` | Unauthenticated redirects, profile API denial, requested-route return, and own-profile display |
 | `logout-journey.e2e.js` | Server-side session destruction, cookie clearing, stale-cookie rejection, and protected-route denial after logout |
 
-The complete suite also retains the application smoke tests and disposable-user lifecycle test. At the time of this update, Playwright discovers 14 tests across 10 files.
+### Restaurant management journey coverage
+
+Restaurant browser tests use `e2e/fixtures/restaurant-fixtures.js` and exercise restaurant management through the real frontend and backend.
+
+| Test file | Coverage |
+|---|---|
+| `restaurant-creation.e2e.js` | Creates a restaurant, verifies its active Owner membership and database persistence, lists it, and opens its details. |
+| `restaurant-editing.e2e.js` | Updates a restaurant name, verifies whitespace normalization and persistence, and checks the updated value after a browser reload. |
+| `restaurant-archive.e2e.js` | Verifies archive confirmation and cancellation, then confirms archival while retaining restaurant and membership history. |
+| `restaurant-authorization.e2e.js` | Checks unauthenticated access and prevents unrelated authenticated users from listing, viewing, editing, or archiving another Owner's restaurant. |
+| `restaurant-validation.e2e.js` | Rejects blank restaurant names in browser creation and editing forms and through the backend API. |
+| `restaurant-states.e2e.js` | Exercises listing and details loading states, safe error messages, retry behavior, empty results, and successful recovery. |
+
+The restaurant journeys verify both browser-visible behavior and persisted database state. They also check that inaccessible restaurants use consistent not-found responses and that archival retains historical membership records.
+
+Run all restaurant journeys from the repository root:
+
+    npm run test:e2e -- --grep "Restaurant"
+
+Run an individual restaurant journey:
+
+    npm run test:e2e -- e2e/restaurant-creation.e2e.js
+
+
+The complete suite also retains the application smoke tests and disposable-user lifecycle test. The full suite currently discovers 22 tests across 16 files, as verified by the Issue #26 regression run.
 
 Run an individual authentication journey from the repository root:
 
