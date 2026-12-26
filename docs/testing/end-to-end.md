@@ -193,7 +193,42 @@ The current disposable-user fixture:
 
 The database helper verifies the database name, application role, PostgreSQL port, and restricted role privileges before cleanup. Do not replace targeted cleanup with an unqualified deletion of application records.
 
-Future authentication and restaurant tests can extend these fixtures. Keep test accounts and generated records isolated to the E2E database.
+Restaurant tests can extend the existing fixtures. Keep test accounts and generated records isolated to the E2E database.
+
+### Authentication journey coverage
+
+Authentication browser tests use `e2e/fixtures/auth-fixtures.js` and its `testAccounts` fixture. The fixture creates accounts through the real registration API and also tracks accounts registered through the browser.
+
+Test accounts use unique addresses in the `e2e-auth-<UUID>@example.test` namespace. The fixture records each address before submitting the registration request. During teardown, it verifies the E2E database identity, resolves user IDs for tracked addresses, and combines them with explicitly tracked IDs.
+
+Cleanup delegates to the guarded E2E database helper. It removes only records associated with those test user IDs, including their sessions and related restaurant records, then verifies that the tracked users and sessions are gone. This recovery also handles a test that fails after registration succeeds but before the response body or user ID is read.
+
+The authentication journeys cover:
+
+| Test file | Coverage |
+|---|---|
+| `authentication.e2e.js` | Browser registration, persisted profile data, and registration without automatic login |
+| `registration-validation.e2e.js` | Invalid browser form data and independent backend validation |
+| `duplicate-registration.e2e.js` | Duplicate email rejection and preservation of the original account |
+| `login-journey.e2e.js` | Successful login, authenticated dashboard, and server-side session creation |
+| `invalid-login.e2e.js` | Incorrect passwords and unknown emails produce the same authentication error |
+| `session-restoration.e2e.js` | Authentication and CSRF state are restored after a full browser reload |
+| `protected-profile.e2e.js` | Unauthenticated redirects, profile API denial, requested-route return, and own-profile display |
+| `logout-journey.e2e.js` | Server-side session destruction, cookie clearing, stale-cookie rejection, and protected-route denial after logout |
+
+The complete suite also retains the application smoke tests and disposable-user lifecycle test. At the time of this update, Playwright discovers 14 tests across 10 files.
+
+Run an individual authentication journey from the repository root:
+
+```bash
+npm run test:e2e -- e2e/logout-journey.e2e.js
+```
+
+Run all browser tests together:
+
+```bash
+npm run test:e2e
+```
 
 ## Failure diagnostics and debugging
 
