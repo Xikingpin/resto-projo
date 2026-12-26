@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 // Resolve .env relative to the backend package.
@@ -46,6 +47,51 @@ if (!['development', 'test', 'production'].includes(nodeEnv)) {
   );
 }
 
+function parseTrustedProxyCidrs(rawValue) {
+  if (typeof rawValue !== 'string' || rawValue.trim() === '') {
+    return [];
+  }
+
+  const entries = rawValue.split(',').map((entry) => entry.trim());
+
+  if (entries.some((entry) => entry === '')) {
+    throw new Error('TRUSTED_PROXY_CIDRS contains an empty entry.');
+  }
+
+  if (new Set(entries).size !== entries.length) {
+    throw new Error('TRUSTED_PROXY_CIDRS contains duplicate entries.');
+  }
+
+  for (const entry of entries) {
+    const parts = entry.split('/');
+
+    if (parts.length > 2) {
+      throw new Error('TRUSTED_PROXY_CIDRS contains an invalid CIDR.');
+    }
+
+    const addressFamily = isIP(parts[0]);
+
+    if (addressFamily === 0) {
+      throw new Error('TRUSTED_PROXY_CIDRS must contain valid IP addresses or CIDRs.');
+    }
+
+    if (parts.length === 2) {
+      const prefix = parts[1];
+      const maximumPrefix = addressFamily === 4 ? 32 : 128;
+
+      if (
+        !/^\d+$/.test(prefix) ||
+        !Number.isSafeInteger(Number(prefix)) ||
+        Number(prefix) < 1 ||
+        Number(prefix) > maximumPrefix
+      ) {
+        throw new Error('TRUSTED_PROXY_CIDRS contains an invalid or unsafe network prefix.');
+      }
+    }
+  }
+
+  return entries;
+}
 const sessionSecret = requiredString('SESSION_SECRET');
 
 if (!/^[a-f0-9]{128}$/i.test(sessionSecret)) {
@@ -106,6 +152,56 @@ export const env = Object.freeze({
     }),
   }),
 
+  trustedProxyCidrs: Object.freeze(
+    parseTrustedProxyCidrs(process.env.TRUSTED_PROXY_CIDRS ?? ''),
+  ),
+
+  authRateLimits: Object.freeze({
+    loginIp: Object.freeze({
+      points: integerVariable('AUTH_LOGIN_IP_POINTS', 60, 1, 10000),
+      durationSeconds: integerVariable(
+        'AUTH_LOGIN_IP_DURATION_SECONDS',
+        900,
+        1,
+        604800,
+      ),
+    }),
+
+    registrationIp: Object.freeze({
+      points: integerVariable('AUTH_REGISTER_IP_POINTS', 10, 1, 10000),
+      durationSeconds: integerVariable(
+        'AUTH_REGISTER_IP_DURATION_SECONDS',
+        3600,
+        1,
+        604800,
+      ),
+    }),
+
+    loginFailure: Object.freeze({
+      points: integerVariable('AUTH_LOGIN_FAILURE_POINTS', 5, 1, 1000),
+      durationSeconds: integerVariable(
+        'AUTH_LOGIN_FAILURE_DURATION_SECONDS',
+        900,
+        1,
+        604800,
+      ),
+    }),
+  }),
+
+  argon2: Object.freeze({
+    maxConcurrentOperations: integerVariable(
+      'ARGON2_MAX_CONCURRENT_OPERATIONS',
+      2,
+      1,
+      16,
+    ),
+    maxQueuedOperations: integerVariable(
+      'ARGON2_MAX_QUEUED_OPERATIONS',
+      8,
+      0,
+      1000,
+    ),
+  }),
   session: Object.freeze({
     secret: sessionSecret,
     cookieName: nodeEnv === 'production'

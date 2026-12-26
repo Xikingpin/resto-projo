@@ -9,13 +9,14 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
-    "test": "node --env-file=.env.test --test --test-concurrency=1",
-    "test:coverage": "node -e \"require('node:fs').mkdirSync('coverage', { recursive: true })\" && node --env-file=.env.test --experimental-test-coverage --test --test-concurrency=1 --test-coverage-include=src/**/*.js --test-coverage-include-all --test-reporter=spec --test-reporter=lcov --test-reporter-destination=stdout --test-reporter-destination=coverage/lcov.info",
+    "test": "node --env-file=.env.test --import ./tests/helpers/rate-limit-test-env.js --test --test-concurrency=1",
+    "test:coverage": "node -e \"require('node:fs').mkdirSync('coverage', { recursive: true })\" && node --env-file=.env.test --import ./tests/helpers/rate-limit-test-env.js --experimental-test-coverage --test --test-concurrency=1 --test-coverage-include=src/**/*.js --test-coverage-include-all --test-reporter=spec --test-reporter=lcov --test-reporter-destination=stdout --test-reporter-destination=coverage/lcov.info",
     "migrate:create": "node-pg-migrate create --config-file migrations.config.mjs",
     "migrate:up": "node-pg-migrate up --config-file migrations.config.mjs",
     "migrate:down": "node-pg-migrate down --config-file migrations.config.mjs",
     "migrate:e2e:up": "node-pg-migrate up --config-file migrations.e2e.config.mjs",
-    "start:e2e": "node scripts/start-e2e.js"
+    "start:e2e": "node scripts/start-e2e.js",
+    "migrate:test:up": "node-pg-migrate up --config-file migrations.test.config.mjs"
   },
   "dependencies": {
     "argon2": "^0.45.3",
@@ -24,6 +25,7 @@
     "express-session": "^1.19.0",
     "node-pg-migrate": "^9.0.1",
     "pg": "^8.23.1",
+    "rate-limiter-flexible": "11.9.0",
     "zod": "^4.6.7"
   },
   "allowScripts": {

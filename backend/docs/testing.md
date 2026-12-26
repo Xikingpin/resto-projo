@@ -41,10 +41,20 @@ The test database must be created and prepared separately from the development d
 - `user_sessions`
 - `restaurants`
 - `restaurant_memberships`
+- `auth_rate_limits`
 
-Provision the database and apply migrations using an appropriately privileged database administration or migration workflow. The test application role is not the migration role.
 
-**Important:** The existing `migrations.config.mjs` loads `.env.migrate`, not `.env.test`. The existing `migrate:up` command therefore uses the database configured in `.env.migrate`. Do not assume that running it prepares `resto_projo_test`, and do not point test configuration at a development or production database.
+Provision the test database separately from development and production. The database owner and migration role is `resto_projo_migrator`; the test application role is `resto_projo_app`. The application role must not receive migration or schema-creation privileges.
+
+For the local PostgreSQL instance configured at `127.0.0.1:5433`, apply migrations to the isolated test database from the backend directory with:
+
+    npm run migrate:test:up
+
+This command uses `migrations.test.config.mjs`, which hard-codes `resto_projo_test` as its target and validates the local host, port and migration role. It reads migration credentials from `.env.migrate`; it does not use the `DB_NAME` value in that file as the test target.
+
+The guarded command is specific to the local test instance at port 5433. The CI workflow provisions its own isolated database and migration environment. Do not change the development migration target or assume that `migrate:up` prepares the local test database.
+
+**Important:** The ordinary `migrations.config.mjs` loads `.env.migrate` and uses its configured `DB_NAME`. Inspect that target before running the ordinary `migrate:up` command.
 
 Database-backed test suites register shared lifecycle hooks from `tests/helpers/database.js`. Before destructive cleanup, the helper verifies:
 
@@ -69,13 +79,15 @@ Run commands from the `backend` directory:
 npm test
 ```
 
-The test command uses Node.js's built-in test runner, loads `.env.test`, discovers the backend test files, and runs them serially.
+The test command uses Node.js's built-in test runner, loads `.env.test`, and then imports `tests/helpers/rate-limit-test-env.js` before test modules are loaded. That test-only preloader applies deterministic low rate-limit thresholds and Argon2 queue settings for the integration suite. It refuses to load unless `NODE_ENV=test`. Normal environment defaults are not changed.
 
 The test files cover:
 
 | Test file | Main responsibility |
 | --- | --- |
 | `auth.schemas.test.js` | Authentication request validation |
+| `argon2-work-queue.test.js` | Bounded Argon2 queue behavior, FIFO ordering and overload |
+| `auth-rate-limiter.test.js` | HTTP rate limits, PostgreSQL shared state, proxy trust, expiry, recovery and safe failure behavior |
 | `restaurant-memberships.schema.test.js` | Membership database constraints and relationships |
 | `restaurants.repository.test.js` | Restaurant and membership persistence |
 | `restaurants.routes.test.js` | HTTP restaurant API integration |

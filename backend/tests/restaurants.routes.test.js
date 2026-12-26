@@ -1,4 +1,5 @@
 import app from '../src/app.js';
+import { requestApp } from './helpers/http.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -20,68 +21,46 @@ async function requestApi(path, options = {}) {
     headers = {},
   } = options;
 
-  const server = app.listen(0, '127.0.0.1');
+  const requestHeaders = {
+    connection: 'close',
+    ...headers,
+  };
 
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.once('listening', resolve);
+  if (body !== undefined) {
+    requestHeaders['content-type'] = 'application/json';
+  }
+
+  if (cookie) {
+    requestHeaders.cookie = cookie;
+  }
+
+  if (csrfToken) {
+    requestHeaders['x-csrf-token'] = csrfToken;
+  }
+
+  const requestBody = body === undefined
+    ? undefined
+    : typeof body === 'string'
+      ? body
+      : JSON.stringify(body);
+
+  const response = await requestApp(app, path, {
+    method,
+    headers: requestHeaders,
+    body: requestBody,
   });
 
-  const { port } = server.address();
+  const responseText = await response.text();
+  const setCookie = response.headers.get('set-cookie');
 
-  try {
-    const requestHeaders = {
-      connection: 'close',
-      ...headers,
-    };
-
-    if (body !== undefined) {
-      requestHeaders['content-type'] = 'application/json';
-    }
-
-    if (cookie) {
-      requestHeaders.cookie = cookie;
-    }
-
-    if (csrfToken) {
-      requestHeaders['x-csrf-token'] = csrfToken;
-    }
-
-    const response = await fetch(
-      `http://127.0.0.1:${port}${path}`,
-      {
-        method,
-        headers: requestHeaders,
-        body: body === undefined
-          ? undefined
-          : typeof body === 'string'
-            ? body
-            : JSON.stringify(body),
-      },
-    );
-
-    const responseText = await response.text();
-    const setCookie = response.headers.get('set-cookie');
-
-    return {
-      status: response.status,
-      body: responseText ? JSON.parse(responseText) : null,
-      setCookie,
-      cookie: setCookie
-        ? setCookie.split(';', 1)[0]
-        : null,
-    };
-  } finally {
-    await new Promise((resolve, reject) => {
-      server.close((error) => {
-        if (error) {
-          reject(error);
-        } else {
-          resolve();
-        }
-      });
-    });
-  }
+  return {
+    status: response.status,
+    body: responseText ? JSON.parse(responseText) : null,
+    setCookie,
+    cookie: setCookie
+      ? setCookie.split(';', 1)[0]
+      : null,
+  };
 }
 
 async function createAuthenticatedUser(label) {

@@ -70,11 +70,11 @@ A finding's severity may change as deployment exposure and application functiona
 | F-09 | Automated dependency auditing is absent from GitHub Actions | Low | Verified CI gap |
 | F-10 | Application and PostgreSQL email normalization are not fully equivalent | Medium | Verified integrity weakness |
 | F-11 | CSRF protection is not implemented for future cookie-authenticated operations | High | Future implementation gap |
-| F-12 | Registration and authentication abuse protection is not implemented | Medium | Future implementation gap |
+| F-12 | Registration and authentication abuse protection | Medium | Partially remediated; production verification remains |
 | F-13 | Legacy and future logging require stronger sensitive-data controls | Medium | Verified weakness / implementation gap |
 | F-14 | Backup protection and restoration procedures have not been assessed | Unverified | Unverified operational control |
 | F-15 | Explicit backend security middleware and endpoint validation are incomplete | Medium | Implementation gap |
-| F-16 | Backend request and concurrency limits require explicit security configuration | Medium | Implementation gap |
+| F-16 | Backend request and concurrency limits | Medium | Partially remediated; broader resource controls remain |
 
 Critical findings identified: None established by this assessment.
 
@@ -651,23 +651,27 @@ No current authenticated business operation was identified as exploitable during
 
 Test valid tokens, invalid tokens, missing tokens and cross-origin state-changing requests.
 
-### F-12 — Registration and Authentication Abuse Protection Is Not Implemented
+### F-12 — Registration and Authentication Abuse Protection
 
 **Severity:** Medium before public exposure
-**Classification:** Future implementation gap
-**Status:** Open
+**Classification:** Implementation gap with deployment verification remaining
+**Status:** Partially remediated; production verification remains open.
 
-**Evidence**
+**Historical assessment note**
 
-The inspected backend does not expose registration or login API endpoints.
+The following original evidence records the state observed during the earlier security assessment. It is retained for audit history and does not describe the current authentication implementation.
+
+**Original evidence**
+
+The inspected backend did not expose registration or login API endpoints at the time of the assessment.
 
 No application-level rate-limiting middleware was present.
 
-Issue #28 already tracks authentication rate limiting and abuse protection.
+Issue #28 was opened to implement authentication rate limiting and abuse protection.
 
-**Impact**
+**Original impact**
 
-Future public authentication endpoints could be abused through:
+The future public authentication endpoints could be abused through:
 
 - Automated registration.
 - Password guessing.
@@ -675,16 +679,25 @@ Future public authentication endpoints could be abused through:
 - Excessive requests.
 - Resource exhaustion through expensive password-hashing operations.
 
-These attacks are not currently demonstrated against a production authentication API.
+**Current implementation evidence — Issue #28**
 
-**Recommended mitigation**
+- Login and registration now have separate configurable IP-based request limits.
+- Failed login attempts have an additional counter scoped to the client IP and normalized email pair. There is no global account lockout.
+- Rate-limit state is stored in `public.auth_rate_limits` using the PostgreSQL adapter and is shared by application instances connected to the same database.
+- HMAC-SHA-256 counter identifiers are derived from `SESSION_SECRET`. Raw IP addresses and email addresses are not persisted in counter keys.
+- Exceeded limits return a generic HTTP 429 response with `Retry-After` and `Cache-Control: no-store`.
+- Rate-limit storage failures fail closed with a generic HTTP 503 response.
+- Express proxy trust is disabled by default. Explicit CIDR ranges can be configured for trusted proxies.
+- Argon2 operations use a bounded per-process FIFO queue, initially allowing two active operations and eight waiting operations.
+- Integration tests cover thresholds, expiry, recovery, pair scoping, shared PostgreSQL state, trusted proxies, overload handling and safe logging.
 
-- Implement registration and authentication rate limits.
-- Control concurrent password-hashing work.
-- Monitor abusive request patterns.
-- Return appropriate HTTP 429 responses.
-- Avoid easily triggered account-lockout denial of service.
-- Coordinate rate-limit state across application instances.
+**Remaining verification**
+
+- Verify the production database migration and application-role permissions in the intended deployment environment.
+- Verify actual reverse-proxy CIDRs and forwarded-header sanitization before enabling proxy trust.
+- Benchmark Argon2 memory and CPU use against production capacity.
+- Verify behavior across deployed application processes.
+- Establish operational monitoring and alerting for abuse and storage failures.
 
 **Related work**
 
@@ -694,7 +707,7 @@ These attacks are not currently demonstrated against a production authentication
 
 **Verification**
 
-Automated tests must exercise rate limits and concurrent abuse scenarios.
+Local automated evidence is provided by `backend/tests/auth-rate-limiter.test.js` and `backend/tests/argon2-work-queue.test.js`. Production deployment verification remains outstanding.
 
 ### F-13 — Logging Requires Stronger Sensitive-Data Controls
 
@@ -814,42 +827,43 @@ The current API has no production business registration endpoint.
 
 Test missing fields, invalid types, unexpected fields, malformed JSON and internal error responses.
 
-### F-16 — Explicit Request and Resource Limits Require Further Configuration
+### F-16 — Explicit Request and Resource Limits
 
 **Severity:** Medium
-**Classification:** Implementation gap
-**Status:** Open
+**Classification:** Partially remediated implementation gap
+**Status:** Partially remediated; broader resource controls remain open.
 
-**Evidence**
+**Historical assessment note**
+
+The following evidence records the earlier assessment state. The original parser excerpt is retained to explain why the finding was opened.
+
+**Original evidence**
 
 File:
 
 `backend/src/app.js`
 
-The application registers:
+The earlier assessment observed:
 
-```javascript
-app.use(express.json());
-```
+    app.use(express.json());
 
-No custom JSON body-size limit or application-level resource-concurrency policy is configured in the inspected code.
+At that time, no explicit JSON body-size limit or application-level resource-concurrency policy was configured in the inspected code.
 
-Express JSON parsing has a framework default body-size limit; therefore, this finding does not assert that the current parser accepts unlimited request bodies.
+**Current implementation evidence — Issue #28**
 
-**Impact**
+- Express JSON parsing has an explicit 16 KiB request-body limit.
+- Oversized JSON requests receive HTTP 413 with a generic error response.
+- Login and registration use configurable IP-based request limits.
+- Failed login attempts have an additional IP/email-pair limit.
+- Argon2 hashing and verification use a bounded per-process FIFO queue.
+- Queue exhaustion returns a generic HTTP 503 response instead of admitting unbounded password-hashing work.
+- Integration tests cover request thresholds, queue concurrency, overload handling and recovery.
 
-The default parser limit may be broader than required by the small business API payloads.
+**Remaining verification and scope**
 
-Future password hashing and expensive operations may also consume significant CPU and memory when submitted concurrently.
-
-**Recommended mitigation**
-
-- Explicitly configure endpoint-appropriate body-size limits.
-- Return HTTP 413 for oversized requests.
-- Require documented content types.
-- Bound concurrent password-hashing operations.
-- Apply rate limiting to abuse-sensitive endpoints.
-- Avoid allowing clients to control resource-intensive processing parameters.
+- Broader request and concurrency policies for non-authentication operations remain outside Issue #28.
+- Content-type behavior and resource limits for future expensive endpoints require their own endpoint-level review.
+- Argon2 limits must be benchmarked and adjusted for the deployed host and application-instance count.
 
 **Related work**
 
@@ -859,7 +873,7 @@ Future password hashing and expensive operations may also consume significant CP
 
 **Verification**
 
-Test oversized payloads, unsupported content types and concurrent expensive requests.
+Backend tests cover oversized registration requests, authentication rate limits and bounded concurrent Argon2 operations. Broader API resource-limit verification remains separate work.
 
 ## 6. Positive Security Controls Verified
 

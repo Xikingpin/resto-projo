@@ -1,4 +1,4 @@
-﻿# User Registration API
+# User Registration API
 
 ## Overview
 
@@ -86,6 +86,8 @@ All errors use this structure:
 |---:|---|---|
 | 400 | VALIDATION_ERROR | Invalid fields or malformed JSON |
 | 409 | EMAIL_ALREADY_EXISTS | An account already exists with this email |
+| 429 | RATE_LIMIT_EXCEEDED | Registration requests from the client IP exceeded the configured limit |
+| 503 | AUTHENTICATION_TEMPORARILY_UNAVAILABLE | Rate-limit storage or password-hashing capacity is unavailable |
 | 413 | PAYLOAD_TOO_LARGE | Request exceeds the 16 KiB limit |
 | 500 | INTERNAL_SERVER_ERROR | Unexpected server failure |
 
@@ -142,6 +144,34 @@ HTTP 500:
 ```
 
 Internal exception details, database credentials and stack traces are not returned to API clients.
+
+## Rate limiting and temporary unavailability
+
+Registration requests are limited by client IP. The initial default permits 10 requests per IP in a 3,600-second window.
+
+When the limit is exceeded, the API returns HTTP 429 with `Retry-After` expressed in seconds and `Cache-Control: no-store`.
+
+The response body is:
+
+    {
+      "error": {
+        "code": "RATE_LIMIT_EXCEEDED",
+        "message": "Too many requests. Please try again later."
+      }
+    }
+
+When shared rate-limit storage is unavailable or the bounded Argon2 queue is full, the API fails closed with HTTP 503:
+
+    {
+      "error": {
+        "code": "AUTHENTICATION_TEMPORARILY_UNAVAILABLE",
+        "message": "Authentication is temporarily unavailable. Please try again later."
+      }
+    }
+
+The 503 response includes `Cache-Control: no-store`. It does not currently include `Retry-After`.
+
+The default policies and deployment requirements are described in [Authentication Rate Limiting and Abuse Protection](../security/auth-rate-limiting.md).
 
 ## Password security
 

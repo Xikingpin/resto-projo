@@ -17,6 +17,27 @@ Request:
 }
 ```
 
+### Login errors and rate limiting
+
+The login endpoint may return:
+
+| HTTP status | Error code | Meaning |
+|---:|---|---|
+| 400 | `VALIDATION_ERROR` | Invalid login request data |
+| 401 | `INVALID_CREDENTIALS` | The email or password is incorrect |
+| 429 | `RATE_LIMIT_EXCEEDED` | The client IP or failed-login pair exceeded its configured limit |
+| 503 | `AUTHENTICATION_TEMPORARILY_UNAVAILABLE` | Rate-limit storage or password-hashing capacity is unavailable |
+
+Unknown email addresses and incorrect passwords receive the same generic 401 response.
+
+The initial login limits are 60 requests per client IP per 900 seconds and five failed credential attempts per IP/normalized-email pair per 900 seconds. A successful password verification clears that pair counter.
+
+The 429 response includes `Retry-After` in seconds and `Cache-Control: no-store`. The generic 503 response includes `Cache-Control: no-store` but does not currently include `Retry-After`.
+
+Rate-limit storage is shared through PostgreSQL. Client IP resolution uses Express proxy configuration; forwarded headers are not trusted unless their proxy addresses are explicitly configured.
+
+See [Authentication Rate Limiting and Abuse Protection](../../../docs/security/auth-rate-limiting.md) for environment settings and deployment requirements.
+
 ### GET /session
 
 Returns the currently authenticated user and the session's CSRF token.
