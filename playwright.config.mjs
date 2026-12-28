@@ -36,6 +36,13 @@ export default defineConfig({
 
   use: {
     baseURL: frontendUrl,
+
+    // APIRequestContext does not automatically behave like browser fetch.
+    // Identify direct API fixture requests as originating from the E2E UI.
+    extraHTTPHeaders: {
+      Origin: frontendUrl,
+    },
+
     headless: true,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',

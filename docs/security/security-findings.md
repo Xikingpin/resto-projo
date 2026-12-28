@@ -65,11 +65,11 @@ A finding's severity may change as deployment exposure and application functiona
 | F-04 | Express backend listens on an unspecified network address | Medium | Environmental condition |
 | F-05 | Backend authentication and session management are not implemented | High | First-release implementation gap |
 | F-06 | Restaurant-level authorization is not implemented | High | Future implementation gap |
-| F-07 | HTTP security headers and cross-origin policy are not explicitly configured | Medium | Implementation gap |
+| F-07 | HTTP security headers and cross-origin policy are not explicitly configured | Medium | Application controls implemented; production-host verification remains |
 | F-08 | Backend automated testing is absent from GitHub Actions | Medium | Verified CI gap |
 | F-09 | Automated dependency auditing is absent from GitHub Actions | Low | Verified CI gap |
 | F-10 | Application and PostgreSQL email normalization are not fully equivalent | Medium | Verified integrity weakness |
-| F-11 | CSRF protection is not implemented for future cookie-authenticated operations | High | Future implementation gap |
+| F-11 | CSRF protection is not implemented for future cookie-authenticated operations | High | Remediated in the current application; production deployment verification remains separate |
 | F-12 | Registration and authentication abuse protection | Medium | Partially remediated; production verification remains |
 | F-13 | Legacy and future logging require stronger sensitive-data controls | Medium | Verified weakness / implementation gap |
 | F-14 | Backup protection and restoration procedures have not been assessed | Unverified | Unverified operational control |
@@ -433,47 +433,60 @@ Integration tests must attempt cross-user and cross-restaurant access and confir
 ### F-07 — HTTP Security Headers and Cross-Origin Policy Are Not Explicitly Configured
 
 **Severity:** Medium
-**Classification:** Implementation gap
-**Status:** Open
 
-**Evidence**
+**Classification:** Application controls implemented; production-host verification remains
 
-File:
+**Status:** Partially remediated. The current application-level controls are implemented and tested. Production frontend hosting, TLS and deployment verification remain open.
 
-`backend/src/app.js`
+**Historical assessment evidence**
 
-The backend currently configures Express JSON parsing and operational health endpoints.
+The original assessment observed that backend/src/app.js had no explicit security-header middleware, exposed X-Powered-By: Express, and had no documented cross-origin policy. That evidence describes the earlier implementation and is retained for audit history. It does not describe the current source.
 
-No explicit CORS or security-header middleware appears in the inspected source.
+**Current implementation evidence**
 
-Local HTTP responses included:
+The current Express application:
 
-`X-Powered-By: Express`
+- Disables X-Powered-By.
+- Applies Helmet globally.
+- Sets X-Content-Type-Options to nosniff.
+- Sets X-Frame-Options to DENY.
+- Sets Referrer-Policy to no-referrer.
+- Applies a restrictive API Content Security Policy.
+- Emits HSTS only for secure production requests.
 
-This confirms the default framework-identification header is currently exposed.
+The frontend Vite development server and preview server configure their own response headers. The development CSP permits the required local HMR WebSocket origins and injected style elements. The preview CSP removes those development allowances.
+
+The application uses a same-origin frontend/API architecture. CORS middleware and permissive Access-Control-Allow-Origin headers are intentionally absent. The APP_ALLOWED_ORIGINS setting validates unsafe request sources; it is not a CORS grant.
+
+**Residual deployment limitation**
+
+The production frontend is served separately from Express, and no production hosting configuration was present in the repository. The production frontend host must emit the required CSP and browser-facing headers. Production HTTPS, TLS termination, proxy trust, HSTS persistence and deployed response headers have not been verified.
 
 **Impact**
 
-The application does not yet define an explicit browser-facing HTTP security-header policy or a documented cross-origin access policy.
+The current implementation has application-level header and origin controls. The remaining risk is that a future production host could omit the required frontend headers or expose traffic without verified HTTPS and reverse-proxy configuration.
 
-The current absence of CORS middleware does not mean that arbitrary origins are permitted. Same-origin deployments may not require CORS at all.
+**Remaining mitigation**
 
-**Recommended mitigation**
-
-- Disable `X-Powered-By`.
-- Evaluate and configure Helmet or equivalent security-header middleware.
-- Define appropriate frontend and API Content Security Policy responsibilities.
-- Configure CORS only for documented trusted origins if cross-origin requests are required.
-- Do not use permissive wildcard origins with credentialed requests.
-- Configure appropriate cache and content-type headers.
+- Configure the production frontend host with the reviewed CSP and browser security headers.
+- Configure production HTTPS and exact trusted proxy networks.
+- Verify actual production API and frontend response headers after deployment.
+- Keep cross-origin browser access disabled unless a separately reviewed CORS design is introduced.
 
 **Related work**
 
-Proposed follow-up — Implement Backend Security Headers and Cross-Origin Policy.
+- Issue #29 — HTTP security headers, cookie protections and CSRF controls.
 
 **Verification**
 
-Test HTTP response headers and permitted, rejected and credentialed cross-origin requests.
+- Backend security and application integration tests.
+- Frontend security-header Playwright tests.
+- Full backend regression suite: 154 tests passed.
+- Full frontend unit suite: 192 tests passed.
+- Full Playwright suite: 24 tests passed.
+- Production frontend build and repository-wide ESLint passed.
+
+Production-host and TLS deployment verification remain outstanding.
 
 ### F-08 — Backend Automated Testing Is Missing from GitHub Actions
 
@@ -618,38 +631,56 @@ Direct PostgreSQL insertion tests and repository tests must establish equivalent
 ### F-11 — CSRF Protection Is Not Implemented for Future Cookie-Authenticated Operations
 
 **Severity:** High before authenticated state-changing functionality is released
-**Classification:** Future implementation gap
-**Status:** Open
 
-**Evidence**
+**Classification:** Application implementation gap remediated
 
-ADR-0001 selects browser cookies with server-side sessions.
+**Status:** Remediated in the current application. Production deployment and HTTPS verification remain separate release requirements.
 
-The current backend has no implemented authenticated session or CSRF middleware.
+**Historical assessment evidence**
+
+The earlier assessment recorded that authenticated sessions and CSRF middleware had not yet been implemented. That was accurate for the earlier application state but is no longer current.
+
+**Current implementation evidence**
+
+The application uses PostgreSQL-backed server-side sessions with a synchronizer-token strategy.
+
+- A cryptographically random CSRF token is associated with the authenticated session.
+- Login and session responses provide the token to the frontend.
+- Authenticated state-changing requests send the token in the X-CSRF-Token header.
+- Logout requires an authenticated session and a valid token.
+- Restaurant creation, update and archival require authentication and a valid token.
+- Missing, malformed and incorrect tokens are rejected.
+- Token comparison uses a timing-safe comparison.
+
+The application also applies strict request-source validation to every unsafe /api/v1 request, including registration and login.
+
+- An exact configured Origin is accepted.
+- Referer is used only when Origin is absent.
+- Invalid explicit Origin values are not rescued by Referer.
+- Missing, opaque, malformed and untrusted sources are rejected.
+- GET, HEAD and OPTIONS bypass the unsafe-request source check.
+
+The session cookie uses HttpOnly, SameSite=Lax and Path=/. Secure is enabled in production. The production cookie name is __Host-resto.sid and the application does not set a Domain attribute.
 
 **Impact**
 
-When browser authentication uses automatically attached cookies, malicious cross-site requests could attempt state-changing operations.
-
-No current authenticated business operation was identified as exploitable during this inspection.
-
-**Recommended mitigation**
-
-- Adopt an appropriate CSRF token strategy.
-- Validate request Origin where applicable.
-- Configure SameSite cookie attributes explicitly.
-- Protect state-changing operations.
-- Do not treat CORS alone as CSRF protection.
+The original authenticated-session CSRF implementation gap is remediated for the current API routes. New state-changing routes must continue to apply authentication, source-origin validation and the synchronizer-token requirement where they use an authenticated session.
 
 **Related work**
 
 - Issue #10 — Login and Session Lifecycle.
 - Issue #13 — Global Authentication State.
-- Proposed follow-up — Implement CSRF Protection for Cookie-Authenticated APIs.
+- Issue #29 — HTTP security headers, cookie protections and CSRF controls.
 
 **Verification**
 
-Test valid tokens, invalid tokens, missing tokens and cross-origin state-changing requests.
+- Tests cover exact trusted origins, missing and malformed origins, opaque null origins, untrusted sources and Referer fallback behaviour.
+- Authentication and restaurant integration tests verify missing and invalid CSRF token rejection.
+- Full backend regression suite: 154 tests passed.
+- Full frontend unit suite: 192 tests passed.
+- Full Playwright suite: 24 tests passed.
+
+Production HTTPS and deployed cookie behaviour remain release checks, not a reason to describe the implemented application CSRF controls as absent.
 
 ### F-12 — Registration and Authentication Abuse Protection
 
@@ -898,6 +929,11 @@ The following controls have supporting evidence.
 | Test data cleanup | PostgreSQL user count after testing | Verified |
 | Dependency advisory snapshot | Frontend and backend `npm audit` | Zero known vulnerabilities |
 | Migration lifecycle | Actual UP, DOWN and reapplication | Verified |
+| Express API security headers | Helmet integration and application response tests | Verified in automated tests |
+| Unsafe API request-source validation | Exact Origin, Referer fallback and rejection tests | Verified in automated tests |
+| Session CSRF enforcement | Authentication and restaurant mutation integration tests | Verified in automated tests |
+| Frontend development security headers and CSP | Playwright response-header test | Verified in E2E environment |
+| Production cookie configuration | Isolated production environment configuration tests | Configuration verified; live HTTPS response remains unverified |
 | Vue production build | Vite production build | Passed |
 | Root linting | ESLint | Passed |
 
@@ -955,8 +991,7 @@ The following mapping converts findings into implementable backlog work.
 | Membership-based restaurant API | #18 | High |
 | Authentication end-to-end testing | #25 | High |
 | Authentication rate limiting and abuse protection | #28 | High |
-| Backend security headers and CORS middleware | Proposed new issue | High before release |
-| CSRF protection for cookie-authenticated APIs | Proposed new issue | High before authenticated release |
+| Production frontend headers, HTTPS, HSTS and trusted-proxy verification | #29 residual deployment work | High before release |
 | Backend integration testing in GitHub Actions | Proposed new issue | High |
 | Legacy JSON Server retirement | Proposed new issue | Medium |
 | Cross-layer whitespace normalization migration | Proposed new issue | Medium |

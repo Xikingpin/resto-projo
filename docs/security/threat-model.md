@@ -450,7 +450,7 @@ The following controls are required before authenticated functionality is releas
 - CSRF protection for state-changing requests.
 - No session IDs in URLs or logs.
 
-The current backend implements server-side PostgreSQL-backed sessions. Session identifiers are regenerated during authentication, sessions are invalidated on logout, and idle and absolute expiration limits are enforced. The session cookie is HttpOnly and SameSite=Lax, with Secure enabled in production. State-changing requests are protected with synchronizer CSRF tokens.
+The current backend implements PostgreSQL-backed server-side sessions. Session identifiers are regenerated during authentication, sessions are invalidated on logout, and idle and absolute expiration limits are enforced. The cookie is HttpOnly, SameSite=Lax and Path=/. Secure is enabled in production, where the cookie name is __Host-resto.sid and no Domain attribute is set. Authenticated state-changing endpoints require synchronizer CSRF tokens. Unsafe API requests also undergo strict Origin or Referer source validation.
 
 These controls are implemented in the backend authentication routes and session middleware. Their behaviour is covered by the backend authentication and session lifecycle tests.
 
@@ -519,37 +519,45 @@ Security tests must exercise backend and database behavior directly. Frontend ro
 
 ## 13. CSRF Assessment
 
-The currently implemented backend does not establish authenticated browser sessions, so authenticated-session CSRF exposure is not yet an implemented vulnerability.
+The current application implements CSRF protection for its cookie-authenticated API.
 
-However, the selected cookie-based session architecture introduces CSRF considerations.
+The origin middleware protects every unsafe method (POST, PUT, PATCH and DELETE) beneath /api/v1. It accepts only exact configured origins and falls back to Referer only when Origin is absent. Invalid explicit Origin values, opaque null origins, malformed values, untrusted sources and missing source headers are rejected.
 
-When sessions are implemented:
+Authenticated state-changing operations additionally use a synchronizer token associated with the server-side session. The frontend sends the token through the X-CSRF-Token header. Logout and restaurant creation, update and archival routes require the token.
 
-- Use a suitable CSRF token strategy for state-changing operations.
-- Configure SameSite cookies as defense in depth.
-- Validate Origin and Fetch Metadata headers where appropriate.
-- Keep GET requests free of state-changing behaviour.
-- Do not assume CORS alone protects against CSRF.
+Registration and login are not authenticated-session mutations, but they remain subject to source-origin validation.
 
-For server-side stateful sessions, OWASP identifies the synchronizer-token pattern as a recommended mitigation.
+GET, HEAD and OPTIONS are treated as safe methods. No state-changing GET operation should be introduced.
+
+SameSite=Lax provides additional browser cookie protection but is not a replacement for the server-side checks. CORS is not used as the CSRF defence.
+
+Automated backend and Playwright tests cover the current policy. New unsafe API routes must preserve these protections.
 
 ## 14. CORS and HTTP Security Headers
 
-The Express application currently has no explicit CORS policy or dedicated security-header middleware.
+The current application deliberately uses a same-origin browser API architecture. Browser API requests use relative /api/v1 paths, with Vite proxying them in development.
 
-The operational API has exposed the default `X-Powered-By: Express` response header during local testing.
+No CORS middleware is enabled and the API does not intentionally emit Access-Control-Allow-Origin headers. The server-side APP_ALLOWED_ORIGINS list validates unsafe request sources; it does not enable cross-origin browser access.
 
-Security requirements:
+The Express API applies Helmet globally, disables X-Powered-By, and returns:
 
-- Disable unnecessary framework-identification headers.
-- Configure appropriate browser security headers.
-- Apply an appropriate Content Security Policy at the frontend-serving layer.
-- Use HTTPS in production.
-- Set Cache-Control directives for sensitive responses.
-- Do not introduce permissive CORS rules.
-- Use explicit trusted origins when cross-origin access is required.
+- X-Content-Type-Options: nosniff.
+- X-Frame-Options: DENY.
+- Referrer-Policy: no-referrer.
+- A restrictive API Content Security Policy.
+- HSTS with max-age=31536000 only for secure production requests.
 
-CORS must never be treated as a replacement for authentication or authorization.
+The Vite development server applies a separate frontend CSP. It allows local HMR WebSocket connections and injected style elements needed by development tooling while blocking inline style attributes. Vite preview uses a stricter policy without development HMR allowances.
+
+The production frontend host is not configured in this repository. It must independently emit the browser-facing CSP and security headers; API response headers do not protect HTML served by a separate host.
+
+Production HSTS and Secure cookies depend on verified HTTPS. Where TLS terminates at a reverse proxy, the backend must trust only the exact proxy networks, and the proxy must correctly sanitize forwarded protocol headers.
+
+The current change does not verify a deployed production host, TLS certificate, external HSTS behaviour, production cookie response, or production reverse-proxy configuration.
+
+A future deployment using separate public frontend and API origins requires an explicit CORS design. Adding an API origin to APP_ALLOWED_ORIGINS is not sufficient to enable CORS.
+
+CORS must never be treated as a replacement for authentication, authorization or CSRF protection.
 
 ## 15. Logging and Error Handling Threats
 
@@ -654,6 +662,9 @@ Additional database normalization, backend CI and legacy JSON Server decommissio
 - [x] Authorization and restaurant-isolation threats documented.
 - [x] CSRF requirements assessed.
 - [x] CORS and HTTP header requirements identified.
+- [x] Application HTTP security headers and unsafe-request origin controls implemented and tested.
+- [x] Same-origin API architecture and absence of permissive CORS documented.
+- [ ] Production frontend-host headers, TLS, HSTS and reverse-proxy behaviour verified.
 - [x] Dependency and CI coverage reviewed.
 - [x] Assessment limitations documented.
 - [ ] Security baseline approved.

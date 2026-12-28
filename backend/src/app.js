@@ -1,5 +1,6 @@
 import express from 'express';
 import { env } from './config/env.js';
+import { requireTrustedOrigin, securityHeaders } from './middleware/security.middleware.js';
 import { sessionMiddleware } from './modules/auth/session.middleware.js';
 import {
   limitLoginByIp,
@@ -18,6 +19,15 @@ app.set(
   'trust proxy',
   env.trustedProxyCidrs.length > 0 ? env.trustedProxyCidrs : false,
 );
+
+
+// Remove the Express signature and apply security headers to every response.
+app.disable('x-powered-by');
+app.use(securityHeaders);
+
+// Verify the source of every unsafe versioned API request before
+// rate limiting, body parsing, session access, or route handling.
+app.use('/api/v1', requireTrustedOrigin);
 
 // Apply authentication IP limits before body parsing and session access.
 // These route-specific checks use req.ip and shared PostgreSQL state.
