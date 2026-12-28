@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 
 import { env } from '../../config/env.js';
+import { ApiError } from '../../errors/api-error.js';
 import { findUserById } from '../users/users.repository.js';
 
 export function clearSessionCookie(res) {
@@ -16,12 +17,13 @@ function rejectAuthentication(req, res, next) {
   const respond = () => {
     clearSessionCookie(res);
 
-    return res.status(401).json({
-      error: {
-        code: 'UNAUTHENTICATED',
-        message: 'Authentication is required.',
-      },
-    });
+    return next(
+      new ApiError(
+        401,
+        'UNAUTHENTICATED',
+        'Authentication is required.',
+      ),
+    );
   };
 
   if (!req.session) {
@@ -92,12 +94,13 @@ export function requireCsrfToken(req, res, next) {
     !/^[a-f0-9]{64}$/i.test(expected) ||
     !/^[a-f0-9]{64}$/i.test(received)
   ) {
-    return res.status(403).json({
-      error: {
-        code: 'CSRF_TOKEN_INVALID',
-        message: 'The request could not be verified.',
-      },
-    });
+    return next(
+      new ApiError(
+        403,
+        'CSRF_TOKEN_INVALID',
+        'The request could not be verified.',
+      ),
+    );
   }
 
   const expectedBuffer = Buffer.from(expected, 'hex');
@@ -107,12 +110,13 @@ export function requireCsrfToken(req, res, next) {
     expectedBuffer.length !== receivedBuffer.length ||
     !timingSafeEqual(expectedBuffer, receivedBuffer)
   ) {
-    return res.status(403).json({
-      error: {
-        code: 'CSRF_TOKEN_INVALID',
-        message: 'The request could not be verified.',
-      },
-    });
+    return next(
+      new ApiError(
+        403,
+        'CSRF_TOKEN_INVALID',
+        'The request could not be verified.',
+      ),
+    );
   }
 
   return next();

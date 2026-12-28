@@ -3,6 +3,7 @@ import argon2 from 'argon2';
 
 import { findUserCredentialsByEmail } from './auth.repository.js';
 import { createUser } from '../users/users.repository.js';
+import { ApiError } from '../../errors/api-error.js';
 import { runArgon2Operation } from './argon2-work-queue.js';
 
 const ARGON2_OPTIONS = {
@@ -18,19 +19,21 @@ const DUMMY_PASSWORD_HASH_PROMISE = runArgon2Operation(
   () => argon2.hash(randomBytes(32), ARGON2_OPTIONS),
 );
 
-export class RegistrationError extends Error {
+export class RegistrationError extends ApiError {
   constructor(code, message) {
-    super(message);
+    super(409, code, message);
     this.name = 'RegistrationError';
-    this.code = code;
   }
 }
 
-export class AuthenticationError extends Error {
+export class AuthenticationError extends ApiError {
   constructor() {
-    super('Email or password is incorrect.');
+    super(
+      401,
+      'INVALID_CREDENTIALS',
+      'Email or password is incorrect.',
+    );
     this.name = 'AuthenticationError';
-    this.code = 'INVALID_CREDENTIALS';
   }
 }
 

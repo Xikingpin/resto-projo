@@ -2,6 +2,8 @@
 
 This guide explains how to configure and run the automated backend tests.
 
+The backend error-handling and structured-logging contract, event catalogue and redaction boundaries are documented in the [Backend Error Handling and Structured Logging Guide](./error-handling-and-logging.md).
+
 ## Prerequisites
 
 - Node.js `26.15.1` (the backend package requires Node.js `>=26.15.1 <27`).
@@ -88,6 +90,11 @@ The test files cover:
 | `auth.schemas.test.js` | Authentication request validation |
 | `argon2-work-queue.test.js` | Bounded Argon2 queue behavior, FIFO ordering and overload |
 | `auth-rate-limiter.test.js` | HTTP rate limits, PostgreSQL shared state, proxy trust, expiry, recovery and safe failure behavior |
+| `app-security.test.js` | HTTP security headers, request IDs, readiness failures and application-level error responses |
+| `request-id.middleware.test.js` | Server-generated request IDs, caller-header rejection, unique IDs and trusted-origin rejection correlation |
+| `error.middleware.test.js` | Central error mapping, safe 5xx logging and expected 4xx log suppression |
+| `logger.test.js` | Structured JSON output, severity filtering and sensitive-field redaction |
+| `logging.config.test.js` | Environment-specific log-level defaults and validation |
 | `restaurant-memberships.schema.test.js` | Membership database constraints and relationships |
 | `restaurants.repository.test.js` | Restaurant and membership persistence |
 | `restaurants.routes.test.js` | HTTP restaurant API integration |
@@ -96,6 +103,8 @@ The test files cover:
 | `users.repository.test.js` | User persistence, registration, authentication, sessions, and profile behavior |
 
 Schema validation tests do not require database fixtures. Repository, service, and route tests use the isolated PostgreSQL test database.
+
+The error-handling and logging tests also verify that raw internal exception messages, database diagnostics and sensitive request values are not exposed through the public API or the tested logging paths.
 
 ## Coverage
 

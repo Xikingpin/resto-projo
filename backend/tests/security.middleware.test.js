@@ -3,6 +3,7 @@ import express from 'express';
 import { test } from 'node:test';
 
 import { requestApp } from './helpers/http.js';
+import { errorHandler } from '../src/middleware/error.middleware.js';
 import {
   getStrictTransportSecurityHeader,
   requireTrustedOrigin,
@@ -19,6 +20,8 @@ function createSecurityTestApp() {
   app.post('/mutate', (req, res) => res.status(204).end());
   app.patch('/mutate', (req, res) => res.status(204).end());
   app.delete('/mutate', (req, res) => res.status(204).end());
+
+  app.use(errorHandler);
 
   return app;
 }
@@ -86,6 +89,13 @@ test('unsafe requests reject an untrusted Origin even when Referer is trusted', 
 
   assert.equal(response.status, 403);
   assert.equal(response.headers.get('vary'), 'Origin, Referer');
+
+  assert.deepEqual(JSON.parse(await response.text()), {
+    error: {
+      code: 'REQUEST_ORIGIN_INVALID',
+      message: 'The request origin could not be verified.',
+    },
+  });
 });
 
 test('unsafe requests reject a missing Origin and Referer', async () => {
