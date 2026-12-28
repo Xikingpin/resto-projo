@@ -1,4 +1,10 @@
 import express from 'express';
+import { ApiError } from './errors/api-error.js';
+import { requestId } from './middleware/request-id.middleware.js';
+import {
+  errorHandler,
+  notFoundHandler,
+} from './middleware/error.middleware.js';
 import { env } from './config/env.js';
 import { requireTrustedOrigin, securityHeaders } from './middleware/security.middleware.js';
 import { sessionMiddleware } from './modules/auth/session.middleware.js';
@@ -23,6 +29,7 @@ app.set(
 
 // Remove the Express signature and apply security headers to every response.
 app.disable('x-powered-by');
+app.use(requestId);
 app.use(securityHeaders);
 
 // Verify the source of every unsafe versioned API request before
@@ -55,61 +62,31 @@ app.get('/health/live', (req, res) => {
 });
 
 // Readiness: confirms the application can access PostgreSQL.
-app.get('/health', async (req, res) => {
+app.get('/health', async (req, res, next) => {
   try {
     await pool.query('SELECT 1');
 
-    res.status(200).json({
+    return res.status(200).json({
       data: {
         status: 'ok',
         database: 'connected',
       },
     });
   } catch (error) {
-    console.error(
-      'Database health check failed:',
-      error.code ?? 'UNKNOWN',
+    return next(
+      new ApiError(
+        503,
+        'DATABASE_UNAVAILABLE',
+        'Database connection is unavailable.',
+        { cause: error },
+      ),
     );
-
-    res.status(503).json({
-      error: {
-        code: 'DATABASE_UNAVAILABLE',
-        message: 'Database connection is unavailable.',
-      },
-    });
   }
 });
 
-// Centralized error handler. Keep this after all routes.
-app.use((error, req, res, next) => {
-  if (res.headersSent) {
-    return next(error);
-  }
-
-  if (error.type === 'entity.too.large') {
-    return res.status(413).json({
-      error: {
-        code: 'PAYLOAD_TOO_LARGE',
-        message: 'The request body exceeds the allowed size.',
-      },
-    });
-  }
-
-  if (error.type === 'entity.parse.failed') {
-    return res.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        message: 'The request body contains invalid JSON.',
-      },
-    });
-  }
-
-  return res.status(500).json({
-    error: {
-      code: 'INTERNAL_SERVER_ERROR',
-      message: 'An unexpected server error occurred.',
-    },
-  });
-});
+// Convert unmatched routes into the same JSON error contract as all
+// other application failures. Keep both handlers after every route.
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 export default app;

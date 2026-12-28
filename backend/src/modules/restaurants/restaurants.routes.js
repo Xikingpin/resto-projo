@@ -1,5 +1,7 @@
 import { Router } from 'express';
 
+import { ApiError } from '../../errors/api-error.js';
+
 import {
   requireAuthenticatedSession,
   requireCsrfToken,
@@ -12,7 +14,6 @@ import {
 } from './restaurants.schemas.js';
 
 import {
-  RestaurantServiceError,
   createRestaurant,
   listRestaurants,
   getRestaurant,
@@ -22,34 +23,24 @@ import {
 
 const router = Router();
 
-function sendValidationError(res, message) {
-  return res.status(400).json({
-    error: {
-      code: 'VALIDATION_ERROR',
+function forwardValidationError(next, message) {
+  return next(
+    new ApiError(
+      400,
+      'VALIDATION_ERROR',
       message,
-    },
-  });
+    ),
+  );
 }
 
-function handleServiceError(error, res, next) {
-  if (error instanceof RestaurantServiceError) {
-    return res.status(error.status).json({
-      error: {
-        code: error.code,
-        message: error.message,
-      },
-    });
-  }
 
-  return next(error);
-}
 
-function parseRestaurantId(req, res) {
+function parseRestaurantId(req, next) {
   const validation = restaurantIdParamsSchema.safeParse(req.params);
 
   if (!validation.success) {
-    sendValidationError(
-      res,
+    forwardValidationError(
+      next,
       'The restaurant identifier is invalid.',
     );
 
@@ -69,8 +60,8 @@ router.post(
     const validation = createRestaurantSchema.safeParse(req.body);
 
     if (!validation.success) {
-      return sendValidationError(
-        res,
+      return forwardValidationError(
+        next,
         'The restaurant details are invalid.',
       );
     }
@@ -87,7 +78,7 @@ router.post(
         },
       });
     } catch (error) {
-      return handleServiceError(error, res, next);
+      return next(error);
     }
   },
 );
@@ -108,7 +99,7 @@ router.get(
         },
       });
     } catch (error) {
-      return handleServiceError(error, res, next);
+      return next(error);
     }
   },
 );
@@ -118,7 +109,7 @@ router.get(
   '/:id',
   requireAuthenticatedSession,
   async (req, res, next) => {
-    const restaurantId = parseRestaurantId(req, res);
+    const restaurantId = parseRestaurantId(req, next);
 
     if (!restaurantId) {
       return;
@@ -136,7 +127,7 @@ router.get(
         },
       });
     } catch (error) {
-      return handleServiceError(error, res, next);
+      return next(error);
     }
   },
 );
@@ -148,7 +139,7 @@ router.patch(
   requireAuthenticatedSession,
   requireCsrfToken,
   async (req, res, next) => {
-    const restaurantId = parseRestaurantId(req, res);
+    const restaurantId = parseRestaurantId(req, next);
 
     if (!restaurantId) {
       return;
@@ -157,8 +148,8 @@ router.patch(
     const validation = updateRestaurantSchema.safeParse(req.body);
 
     if (!validation.success) {
-      return sendValidationError(
-        res,
+      return forwardValidationError(
+        next,
         'The restaurant details are invalid.',
       );
     }
@@ -176,7 +167,7 @@ router.patch(
         },
       });
     } catch (error) {
-      return handleServiceError(error, res, next);
+      return next(error);
     }
   },
 );
@@ -187,7 +178,7 @@ router.delete(
   requireAuthenticatedSession,
   requireCsrfToken,
   async (req, res, next) => {
-    const restaurantId = parseRestaurantId(req, res);
+    const restaurantId = parseRestaurantId(req, next);
 
     if (!restaurantId) {
       return;
@@ -205,7 +196,7 @@ router.delete(
         },
       });
     } catch (error) {
-      return handleServiceError(error, res, next);
+      return next(error);
     }
   },
 );

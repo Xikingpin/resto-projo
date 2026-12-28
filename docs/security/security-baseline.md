@@ -490,6 +490,25 @@ Production API error responses MUST NOT expose stack traces, SQL statements, dat
 
 Client-facing error messages must follow the API error contract.
 
+### 10.4 Implemented backend controls and remaining operational work
+
+The backend implementation now provides:
+
+- A shared Pino structured JSON logger with validated `LOG_LEVEL` configuration.
+- Server-generated request IDs returned through `X-Request-Id`.
+- Centralized API error handling with generic responses for unexpected failures.
+- Safe metadata logging for central 5xx failures, while expected 4xx failures are excluded from that error logger.
+- Structured operational events for authentication rate-limit storage failures, PostgreSQL idle-client failures and server lifecycle events.
+- Configured redaction for credential, token, session, CSRF and database connection fields.
+
+The application does not log raw request bodies or serialize raw exceptions through these logging paths. Redaction is a secondary safeguard and does not replace the requirement to avoid logging sensitive objects.
+
+The current implementation is not a complete authentication or authorization audit trail. Dedicated events for every authentication success or failure, authorization denial and administrative action remain outside this change.
+
+Application-level tests provide evidence for logger configuration, redaction, centralized error handling, request correlation and readiness failures. See the [Backend Error Handling and Structured Logging Guide](../../backend/docs/error-handling-and-logging.md).
+
+Production log collection, retention, access controls, alerting, external monitoring and deployment-level correlation remain operational verification items. Their completion must not be inferred from local automated tests.
+
 ## 11. Secret and Environment Management
 
 **Requirement: SEC-SECRET-01**

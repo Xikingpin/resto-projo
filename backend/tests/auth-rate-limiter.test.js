@@ -7,6 +7,7 @@ import { RateLimiterPostgres, RateLimiterRes } from 'rate-limiter-flexible';
 import app from '../src/app.js';
 import { requestApp } from './helpers/http.js';
 import pool from '../src/database/pool.js';
+import { logger } from '../src/logging/logger.js';
 
 import {
   limitRegistrationByIp,
@@ -637,7 +638,7 @@ test('login failure storage keys contain neither raw client IP nor email', async
 
 test('rate-limit storage failures fail closed and log no sensitive request data', async () => {
   const originalQuery = pool.query;
-  const originalConsoleError = console.error;
+  const originalLoggerError = logger.error;
 
   const sensitiveIp = '203.0.113.91';
   const secretMarker = 'private-rate-limit-test-marker';
@@ -670,7 +671,7 @@ test('rate-limit storage failures fail closed and log no sensitive request data'
     throw new Error(`${secretMarker} ${sensitiveIp}`);
   };
 
-  console.error = (...args) => {
+  logger.error = (...args) => {
     logs.push(args);
   };
 
@@ -684,7 +685,7 @@ test('rate-limit storage failures fail closed and log no sensitive request data'
     );
   } finally {
     pool.query = originalQuery;
-    console.error = originalConsoleError;
+    logger.error = originalLoggerError;
   }
 
   assert.equal(nextCalled, false);
@@ -698,11 +699,35 @@ test('rate-limit storage failures fail closed and log no sensitive request data'
   });
 
   assert.deepEqual(logs, [
-    ['Authentication rate-limit storage operation failed.'],
+    [
+      { event: 'auth.rate_limit.storage_failed' },
+      'Authentication rate-limit storage operation failed.',
+    ],
   ]);
 
   const serializedLogs = JSON.stringify(logs);
 
   assert.equal(serializedLogs.includes(secretMarker), false);
   assert.equal(serializedLogs.includes(sensitiveIp), false);
+});
+test('invalid registration and login inputs use the centralized validation error contract', async () => {
+  const invalidRegistration = await requestAuth('register', {});
+
+  assert.equal(invalidRegistration.status, 400);
+  assert.deepEqual(invalidRegistration.body, {
+    error: {
+      code: 'VALIDATION_ERROR',
+      message: 'The registration details are invalid.',
+    },
+  });
+
+  const invalidLogin = await requestAuth('login', {});
+
+  assert.equal(invalidLogin.status, 400);
+  assert.deepEqual(invalidLogin.body, {
+    error: {
+      code: 'VALIDATION_ERROR',
+      message: 'The login details are invalid.',
+    },
+  });
 });

@@ -1,4 +1,5 @@
 import helmet from 'helmet';
+import { ApiError } from '../errors/api-error.js';
 
 import { env } from '../config/env.js';
 
@@ -98,12 +99,13 @@ export function requireTrustedOrigin(req, res, next) {
     res.vary('Origin');
     res.vary('Referer');
 
-    return res.status(403).json({
-      error: {
-        code: 'REQUEST_ORIGIN_INVALID',
-        message: 'The request origin could not be verified.',
-      },
-    });
+    return next(
+      new ApiError(
+        403,
+        'REQUEST_ORIGIN_INVALID',
+        'The request origin could not be verified.',
+      ),
+    );
   }
 
   return next();

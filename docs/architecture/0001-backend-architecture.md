@@ -375,6 +375,16 @@ HTTP status codes must communicate the outcome of requests appropriately.
 
 Production responses must never expose database credentials, internal stack traces or sensitive implementation details.
 
+### Backend error handling and request correlation
+
+The Express backend uses typed `ApiError` instances and centralized error middleware to preserve HTTP status codes and return the standard error response envelope containing a public `code` and `message`.
+
+Unexpected errors receive a generic public 500 response. Internal exception messages, database diagnostics and stack traces must not be returned to clients.
+
+The request-ID middleware generates a server-controlled UUID and returns it in `X-Request-Id`. Central server-error logs use that identifier when available.
+
+The backend uses a shared Pino logger with validated environment-specific log levels and configured sensitive-field redaction. See the [Backend Error Handling and Structured Logging Guide](../../backend/docs/error-handling-and-logging.md) for event names, redaction boundaries, test coverage and operational limitations.
+
 ## 9. Security Principles
 
 The backend must follow these foundational security principles:

@@ -8,6 +8,7 @@ import {
 
 import { env } from '../../config/env.js';
 import pool from '../../database/pool.js';
+import { logger } from '../../logging/logger.js';
 
 const RATE_LIMIT_TABLE = 'auth_rate_limits';
 const RATE_LIMIT_SCHEMA = 'public';
@@ -116,8 +117,11 @@ async function runStoreOperation(operation) {
       throw error;
     }
 
-    // Never log database errors, IP addresses, email addresses or credentials.
-    console.error('Authentication rate-limit storage operation failed.');
+    // Log only a stable event. Never attach database or request details.
+    logger.error(
+      { event: 'auth.rate_limit.storage_failed' },
+      'Authentication rate-limit storage operation failed.',
+    );
 
     throw new AuthRateLimitUnavailableError();
   }
@@ -173,7 +177,10 @@ function createIpRateLimitMiddleware(limiter, purpose) {
       }
 
       if (!(error instanceof AuthRateLimitUnavailableError)) {
-        console.error('Authentication rate-limit request could not be processed.');
+        logger.error(
+          { event: 'auth.rate_limit.request_failed', purpose },
+          'Authentication rate-limit request could not be processed.',
+        );
       }
 
       return sendRateLimitUnavailable(res);

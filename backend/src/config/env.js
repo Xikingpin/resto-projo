@@ -47,6 +47,39 @@ if (!['development', 'test', 'production'].includes(nodeEnv)) {
   );
 }
 
+const LOG_LEVELS = Object.freeze([
+  'fatal',
+  'error',
+  'warn',
+  'info',
+  'debug',
+  'trace',
+  'silent',
+]);
+
+function resolveLogLevel(rawValue, environment) {
+  const defaults = {
+    development: 'debug',
+    test: 'silent',
+    production: 'info',
+  };
+
+  const level = rawValue ?? defaults[environment];
+
+  if (!LOG_LEVELS.includes(level)) {
+    throw new Error(
+      `LOG_LEVEL must be one of: ${LOG_LEVELS.join(', ')}.`,
+    );
+  }
+
+  return level;
+}
+
+const logLevel = resolveLogLevel(
+  process.env.LOG_LEVEL,
+  nodeEnv,
+);
+
 function parseTrustedProxyCidrs(rawValue) {
   if (typeof rawValue !== 'string' || rawValue.trim() === '') {
     return [];
@@ -177,6 +210,7 @@ if (sessionAbsoluteTimeoutMs < sessionIdleTimeoutMs) {
 
 export const env = Object.freeze({
   nodeEnv,
+  logLevel,
 
   port: integerVariable('PORT', 5000, 1, 65535),
 

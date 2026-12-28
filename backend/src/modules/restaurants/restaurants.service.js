@@ -1,3 +1,5 @@
+import { ApiError } from '../../errors/api-error.js';
+
 import {
   createRestaurantWithOwner as createRestaurantWithOwnerRepository,
   listAccessibleRestaurants,
@@ -8,13 +10,10 @@ import {
 
 // Application-level errors contain only safe, public-facing information.
 // Database messages, constraint names, and SQL details are never returned.
-export class RestaurantServiceError extends Error {
+export class RestaurantServiceError extends ApiError {
   constructor(status, code, message) {
-    super(message);
-
+    super(status, code, message);
     this.name = 'RestaurantServiceError';
-    this.status = status;
-    this.code = code;
   }
 }
 

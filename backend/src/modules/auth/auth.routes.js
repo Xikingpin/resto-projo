@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 
 import { env } from '../../config/env.js';
+import { ApiError } from '../../errors/api-error.js';
 import { Argon2CapacityError } from './argon2-work-queue.js';
 
 import {
@@ -20,7 +21,6 @@ import {
 import {
   authenticateUser,
   registerUser,
-  RegistrationError,
   AuthenticationError,
 } from './auth.service.js';
 
@@ -61,12 +61,13 @@ router.post('/register', async (req, res, next) => {
   const validation = registrationSchema.safeParse(req.body);
 
   if (!validation.success) {
-    return res.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        message: 'The registration details are invalid.',
-      },
-    });
+    return next(
+      new ApiError(
+        400,
+        'VALIDATION_ERROR',
+        'The registration details are invalid.',
+      ),
+    );
   }
 
   try {
@@ -85,14 +86,6 @@ router.post('/register', async (req, res, next) => {
       return sendRateLimitUnavailable(res);
     }
 
-    if (error instanceof RegistrationError) {
-      return res.status(409).json({
-        error: {
-          code: error.code,
-          message: error.message,
-        },
-      });
-    }
 
     return next(error);
   }
@@ -103,12 +96,13 @@ router.post('/login', async (req, res, next) => {
   const validation = loginSchema.safeParse(req.body);
 
   if (!validation.success) {
-    return res.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        message: 'The login details are invalid.',
-      },
-    });
+    return next(
+      new ApiError(
+        400,
+        'VALIDATION_ERROR',
+        'The login details are invalid.',
+      ),
+    );
   }
 
   // Atomically reserve an attempt before expensive password verification.
@@ -134,13 +128,8 @@ router.post('/login', async (req, res, next) => {
     user = await authenticateUser(validation.data);
   } catch (error) {
     if (error instanceof AuthenticationError) {
-      // The attempt was already consumed. Keep it for invalid credentials.
-      return res.status(401).json({
-        error: {
-          code: error.code,
-          message: error.message,
-        },
-      });
+      // Do not refund an attempt for invalid credentials.
+      return next(error);
     }
 
     // Infrastructure errors and Argon2 capacity rejection are not
