@@ -7,6 +7,18 @@ export async function requestApp(app, path, options = {}) {
     body,
   } = options;
 
+  const requestHeaders = Object.fromEntries(
+    Object.entries(headers).filter(([, value]) => value !== null && value !== undefined),
+  );
+
+  const hasExplicitOrigin = Object.keys(headers).some(
+    (name) => name.toLowerCase() === 'origin',
+  );
+
+  if (!hasExplicitOrigin) {
+    requestHeaders.origin = 'http://127.0.0.1:5173';
+  }
+
   const server = app.listen(0, '127.0.0.1');
 
   try {
@@ -54,7 +66,7 @@ export async function requestApp(app, path, options = {}) {
           port: address.port,
           path,
           method,
-          headers,
+          headers: requestHeaders,
           agent: false,
         },
         (response) => {

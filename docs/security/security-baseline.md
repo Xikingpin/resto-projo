@@ -150,17 +150,24 @@ Session identifiers MUST:
 
 Production session cookies MUST use:
 
-- `HttpOnly`
-- `Secure`
-- An explicit `SameSite` policy.
+- HttpOnly.
+- Secure.
+- An explicit SameSite policy.
 - An appropriately restricted cookie path.
 - No unnecessary Domain attribute.
 
-Prefer the `__Host-` cookie prefix when its requirements can be satisfied.
+The current application configures its session cookie as follows:
 
-`SameSite=Lax` or `SameSite=Strict` must be selected according to the actual navigation and cross-origin requirements.
+- HttpOnly is always enabled.
+- Secure is enabled in production.
+- SameSite is Lax.
+- Path is restricted to /.
+- No Domain attribute is set.
+- The production cookie name is __Host-resto.sid; other environments use resto.sid.
 
-`SameSite=None` must not be used without Secure and a documented cross-site requirement.
+The production __Host- cookie configuration requires Secure, Path=/ and no Domain attribute. The configuration is verified through isolated production environment tests. The existing HTTP integration test also verifies HttpOnly, SameSite=Lax and Path=/ in the test environment.
+
+A production HTTPS response and deployed cookie behaviour must still be verified after the production host and TLS termination are configured.
 
 ### 4.4 Session Expiration
 
@@ -339,62 +346,91 @@ The exact contract for each endpoint must be documented and tested.
 
 **Requirement: SEC-CSRF-01**
 
-Because ADR-0001 selects browser cookies for session authentication, Resto Pro MUST address CSRF for authenticated state-changing requests.
+Resto Pro uses browser cookies for server-side session authentication. CSRF protections are implemented for the current same-origin application.
 
-Controls must include:
+The API applies two complementary controls to unsafe methods (POST, PUT, PATCH and DELETE):
 
-- An appropriate CSRF token strategy.
-- Explicit Origin validation where applicable.
-- Appropriate SameSite cookie configuration.
-- Rejection of unauthorized cross-origin state-changing requests.
-- No state-changing GET endpoints.
+1. A trusted request-source check is applied to every unsafe request under /api/v1, including unauthenticated registration and login requests.
+2. Authenticated state-changing endpoints additionally require the session synchronizer token in the X-CSRF-Token request header.
 
-A synchronizer-token strategy is the initial preferred approach for the server-side session architecture.
+The request-source policy:
 
-SameSite cookies and CORS are defense-in-depth controls, not replacements for CSRF protection.
+- Accepts an exact configured Origin.
+- Uses Referer only when Origin is absent.
+- Rejects an invalid, opaque null, malformed or untrusted Origin.
+- Does not allow a valid Referer to override an invalid explicit Origin.
+- Rejects unsafe requests when neither acceptable source header is present.
+- Uses the exact APP_ALLOWED_ORIGINS configuration.
 
-The unauthenticated registration endpoint requires separate abuse and cross-origin assessment. It does not create an authenticated session.
+The synchronizer token is generated for the authenticated server-side session and returned by the login and session endpoints. Authenticated logout and restaurant creation, update and archival operations require the token.
+
+Registration and login are not authenticated-session mutations and do not require a session-bound synchronizer token. They are still protected by the unsafe-request source-origin policy.
+
+GET, HEAD and OPTIONS are treated as safe methods by the origin middleware. Application routes must not use safe methods to mutate state.
+
+SameSite cookies and CORS are defense-in-depth or browser cross-origin controls; neither replaces the server-side CSRF checks.
+
+The current implementation and regression tests are documented in http-security.md.
 
 ## 8. CORS and Cross-Origin Access
 
 **Requirement: SEC-CORS-01**
 
-CORS MUST be configured explicitly.
+The current application uses a same-origin browser architecture. Frontend API calls use the relative /api/v1 path. Vite proxies those requests to the backend in development.
 
-Requirements:
+No CORS middleware is enabled, and the API does not intentionally emit Access-Control-Allow-Origin headers. This is deliberate: the current application does not require cross-origin browser access to its API.
 
-- Allow only documented trusted origins.
-- Do not use wildcard origins with credentialed requests.
-- Restrict allowed methods.
-- Restrict allowed request headers.
-- Permit credentials only when required.
-- Do not reflect arbitrary Origin values.
-- Keep development origin configuration separate from production.
+APP_ALLOWED_ORIGINS is the server-side allowlist used to validate the source of unsafe requests. It is not a CORS configuration and does not grant browser permission to read cross-origin responses.
 
-The application must not rely on the browser's CORS enforcement as its authorization mechanism.
+Requirements for the current architecture:
+
+- Keep the frontend and API on the same public browser origin.
+- Do not introduce permissive CORS headers.
+- Continue validating unsafe request origins on the server.
+- Do not treat browser CORS enforcement as authorization or CSRF protection.
+
+If a future deployment places the frontend and API on different origins, it MUST introduce a separately reviewed CORS design. That design must specify exact allowed origins, credential behaviour, methods, request headers, preflight handling and cache variation. CSRF protection must remain in place. An origin added to APP_ALLOWED_ORIGINS alone does not enable cross-origin browser access.
 
 ## 9. HTTP Security Headers and Transport Security
 
 **Requirement: SEC-HEAD-01**
 
-The backend MUST disable unnecessary framework-identification headers such as `X-Powered-By`.
+The Express API disables the X-Powered-By framework-identification header and applies Helmet security headers globally.
 
-The application SHOULD use an established security-header middleware such as Helmet, with configuration reviewed against the actual frontend and API architecture.
+The API response policy includes:
 
-Required production protections include:
-
-| Header/control | Requirement |
+| Header/control | Current API policy |
 |---|---|
-| `X-Content-Type-Options` | `nosniff` |
-| `Referrer-Policy` | Explicitly configured |
-| CSP | Appropriate policy for frontend-rendered content |
-| `frame-ancestors` | Prevent unauthorized framing |
-| HSTS | Enabled after HTTPS deployment is verified |
-| Cache-Control | No-store for sensitive responses |
+| X-Content-Type-Options | nosniff |
+| X-Frame-Options | DENY |
+| Referrer-Policy | no-referrer |
+| Content-Security-Policy | default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; object-src 'none' |
+| X-Powered-By | Disabled |
+| Strict-Transport-Security | max-age=31536000 only for secure production requests |
 
-A Content Security Policy should be tested against actual frontend assets before enforcement.
+The frontend is served separately from the Express API in the current development architecture. Vite configures development headers and a development CSP that permits the required local HMR WebSocket connections and injected style elements while blocking inline style attributes.
 
-API JSON responses and frontend HTML have different security-header requirements.
+Vite preview uses a stricter production-build CSP without development HMR or inline style allowances. The preview configuration is a local verification aid, not the production hosting configuration.
+
+The production frontend-serving host MUST emit the appropriate browser-facing security headers and CSP. Express API headers do not protect HTML and JavaScript served by a separate frontend host.
+
+A production frontend host should enforce a policy compatible with the built application:
+
+- default-src 'self'
+- base-uri 'self'
+- object-src 'none'
+- frame-ancestors 'none'
+- form-action 'self'
+- script-src 'self'
+- script-src-attr 'none'
+- style-src 'self'
+- style-src-elem 'self'
+- style-src-attr 'none'
+- img-src 'self' data: blob:
+- font-src 'self' data:
+- connect-src 'self'
+
+The production policy must be reviewed again if external assets, APIs, fonts, frames or other origins are introduced.
 
 ### 9.1 Transport Security
 
@@ -402,9 +438,13 @@ API JSON responses and frontend HTML have different security-header requirements
 
 All production application and API traffic carrying credentials or sensitive information MUST use HTTPS.
 
-TLS termination and reverse-proxy configuration must be documented.
+The backend emits HSTS only when NODE_ENV is production and Express considers the request secure. The current value is max-age=31536000. includeSubDomains and preload are deliberately omitted because subdomain and preload readiness have not been established.
 
-HSTS must only be enabled when the relevant production domain and HTTPS configuration have been verified.
+When TLS terminates at a reverse proxy, TRUSTED_PROXY_CIDRS must contain only the exact trusted proxy networks. The proxy must sanitize and set forwarded protocol information correctly. Do not trust arbitrary client-supplied forwarded headers.
+
+The production frontend host must also emit HSTS after HTTPS has been verified for the relevant domain.
+
+No production deployment, certificate, TLS termination, browser HSTS persistence or external host configuration has been verified as part of this application change. Those remain release checks.
 
 ## 10. Logging and Monitoring
 
@@ -683,9 +723,9 @@ The following controls are mandatory before the first production release.
 | SEC-API-05 | Safe HTTP method semantics | API tests verify GET requests do not mutate state |
 | SEC-API-06 | Safe API responses | Response serialization tests |
 | SEC-CSRF-01 | CSRF protection | Invalid and valid token tests |
-| SEC-CORS-01 | Explicit origin control | CORS integration tests |
-| SEC-HEAD-01 | HTTP security headers | Header assertions |
-| SEC-HEAD-02 | HTTPS production traffic | Deployment configuration verification |
+| SEC-CORS-01 | Same-origin API access and explicit cross-origin decision | Same-origin design review, rejected-origin tests and no permissive CORS headers; add CORS tests if cross-origin access is introduced |
+| SEC-HEAD-01 | HTTP security headers and CSP | Backend header tests, frontend Playwright header test and production-host configuration review |
+| SEC-HEAD-02 | HTTPS production traffic and HSTS | Production TLS, trusted-proxy and external response verification; deployment verification remains open |
 | SEC-LOG-01 | Sensitive data redaction | Logging assertions |
 | SEC-SECRET-01–06 | Secret management | Repository and deployment review |
 | SEC-DB-01–05 | Database security and backups | Privilege and restore tests |
@@ -699,9 +739,9 @@ A requirement must not be marked satisfied merely because it has been documented
 
 ## 19. Deferred Implementation Work
 
-The security baseline does not itself implement the controls.
+The security baseline describes requirements and evidence; it does not itself implement controls.
 
-Related engineering work includes:
+Related completed engineering work includes:
 
 | Area | Related issue |
 |---|---|
@@ -712,16 +752,19 @@ Related engineering work includes:
 | Membership-based restaurant API | #18 |
 | Authentication end-to-end tests | #25 |
 | Rate limiting and abuse protection | #28 |
+| HTTP security headers, origin validation and CSRF controls | #29 |
 
-Additional work must be tracked for:
+Remaining work includes:
 
-- Security middleware and HTTP headers.
-- CORS and CSRF protection.
-- Backend CI and database integration tests.
-- Legacy JSON Server retirement.
-- Database whitespace normalization correction.
+- Production frontend-host security headers and CSP deployment.
+- Production HTTPS, TLS termination and trusted-proxy verification.
+- Production session-cookie response verification.
+- Production environment and origin allowlist configuration.
 - Production backup and secret-management procedures.
 - Security monitoring and incident response.
+- External security assessment or penetration testing.
+
+The absence of a CORS middleware is intentional for the current same-origin application. A future cross-origin architecture requires a separate CORS design and review.
 
 ## 20. References
 

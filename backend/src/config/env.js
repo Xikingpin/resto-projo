@@ -92,6 +92,61 @@ function parseTrustedProxyCidrs(rawValue) {
 
   return entries;
 }
+function parseAllowedOrigins(rawValue, environment) {
+  const defaultValue = environment === 'development'
+    ? 'http://localhost:5173,http://127.0.0.1:5173'
+    : environment === 'test'
+      ? 'http://127.0.0.1:5173'
+      : null;
+
+  const configuredValue = rawValue ?? defaultValue;
+
+  if (typeof configuredValue !== 'string' || configuredValue.trim() === '') {
+    throw new Error('APP_ALLOWED_ORIGINS must contain one or more trusted HTTP(S) origins.');
+  }
+
+  const entries = configuredValue.split(',').map((entry) => entry.trim());
+
+  if (entries.some((entry) => entry === '')) {
+    throw new Error('APP_ALLOWED_ORIGINS contains an empty entry.');
+  }
+
+  const origins = entries.map((entry) => {
+    let parsed;
+
+    try {
+      parsed = new URL(entry);
+    } catch {
+      throw new Error('APP_ALLOWED_ORIGINS contains an invalid URL.');
+    }
+
+    if (
+      !['http:', 'https:'].includes(parsed.protocol)
+      || (environment === 'production' && parsed.protocol !== 'https:')
+      || parsed.origin !== entry
+      || parsed.username !== ''
+      || parsed.password !== ''
+    ) {
+      throw new Error(
+        'APP_ALLOWED_ORIGINS entries must be canonical HTTPS origins in production and canonical HTTP(S) origins elsewhere, without paths or credentials.',
+      );
+    }
+
+    return parsed.origin;
+  });
+
+  if (new Set(origins).size !== origins.length) {
+    throw new Error('APP_ALLOWED_ORIGINS contains duplicate origins.');
+  }
+
+  return origins;
+}
+
+const allowedOrigins = parseAllowedOrigins(
+  process.env.APP_ALLOWED_ORIGINS,
+  nodeEnv,
+);
+
 const sessionSecret = requiredString('SESSION_SECRET');
 
 if (!/^[a-f0-9]{128}$/i.test(sessionSecret)) {
@@ -155,6 +210,10 @@ export const env = Object.freeze({
   trustedProxyCidrs: Object.freeze(
     parseTrustedProxyCidrs(process.env.TRUSTED_PROXY_CIDRS ?? ''),
   ),
+
+  security: Object.freeze({
+    allowedOrigins: Object.freeze(allowedOrigins),
+  }),
 
   authRateLimits: Object.freeze({
     loginIp: Object.freeze({

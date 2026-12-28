@@ -52,6 +52,7 @@ const environment = parseEnvironment(
 
 const expectedConfiguration = {
   NODE_ENV: 'test',
+  APP_ALLOWED_ORIGINS: 'http://127.0.0.1:5174',
   PORT: '5001',
   DB_HOST: '127.0.0.1',
   DB_PORT: '5433',
