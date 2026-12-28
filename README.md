@@ -120,6 +120,10 @@ npm run test:coverage
 
 See the [Backend Testing Guide](backend/docs/testing.md) for test database configuration, isolation safeguards, testing conventions, and coverage details.
 
+## Backend API Documentation
+
+- [Restaurant Membership Management API](backend/docs/api/restaurant-memberships.md) — membership endpoints, authorization rules, lifecycle transitions, audit behavior, and HTTP errors.
+- [Authentication Sessions](backend/docs/api/auth-sessions.md) — application sessions, authentication, CSRF protection, and session security.
 
 ## Browser End-to-End Testing
 
