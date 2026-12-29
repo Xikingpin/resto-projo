@@ -179,12 +179,12 @@ jobs:
         run: npm run migrate:up
         working-directory: backend
 
-      - name: Roll back latest auth rate-limit migration and verify prior schema
+      - name: Roll back latest three migrations and verify pre-rate-limit schema
         working-directory: backend
         run: |
           set -euo pipefail
 
-          npm run migrate:down
+          npm run migrate:down -- 3
 
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict';
@@ -206,6 +206,16 @@ jobs:
                   FROM migrations.pgmigrations
                   WHERE name = '1798285774155_create-auth-rate-limit-storage'
                 ) AS rate_limit_migration_count,
+                (
+                  SELECT COUNT(*)::integer
+                  FROM migrations.pgmigrations
+                  WHERE name = '1798490853704_create-restaurant-membership-audit-events'
+                ) AS membership_audit_migration_count,
+                (
+                  SELECT COUNT(*)::integer
+                  FROM migrations.pgmigrations
+                  WHERE name = '1798500774744_enforce-unchanged-role-on-membership-reactivation'
+                ) AS membership_audit_constraint_migration_count,
 
                 (
                   SELECT COUNT(*)::integer
@@ -217,6 +227,7 @@ jobs:
                 to_regclass('public.user_sessions') IS NOT NULL AS sessions_exists,
                 to_regclass('public.restaurants') IS NOT NULL AS restaurants_exists,
                 to_regclass('public.restaurant_memberships') IS NOT NULL AS memberships_exists,
+                to_regclass('public.restaurant_membership_audit_events') IS NOT NULL AS membership_audit_events_exists,
                 to_regclass('public.auth_rate_limits') IS NOT NULL AS rate_limits_exists;
             `);
 
@@ -224,23 +235,27 @@ jobs:
 
             assert.equal(state.database_name, 'resto_projo_test');
             assert.equal(state.rate_limit_migration_count, 0);
+            assert.equal(state.membership_audit_migration_count, 0);
+            assert.equal(state.membership_audit_constraint_migration_count, 0);
             assert.equal(state.restaurants_migration_count, 1);
 
             assert.equal(state.users_exists, true);
             assert.equal(state.sessions_exists, true);
             assert.equal(state.restaurants_exists, true);
             assert.equal(state.memberships_exists, true);
+            assert.equal(state.membership_audit_events_exists, false);
             assert.equal(state.rate_limits_exists, false);
 
-            console.log('PASS: Rollback removed only the auth rate-limit migration.');
+            console.log('PASS: The three expected migration records were removed.');
             console.log('PASS: Existing users, sessions, restaurants and memberships remain.');
             console.log('PASS: The auth_rate_limits table is absent after rollback.');
+            console.log('PASS: The membership audit events table is absent after rollback.');
           } finally {
             await pool.end();
           }
           NODE
 
-      - name: Reapply auth rate-limit migration
+      - name: Reapply all pending migrations after rollback
         run: npm run migrate:up
         working-directory: backend
 

@@ -7,6 +7,10 @@ import {
 
 import { env } from '../../src/config/env.js';
 import pool from '../../src/database/pool.js';
+import {
+  clearTestDatabaseUsingMigrator,
+  createTestMigrationDatabasePool,
+} from './migration-database.js';
 
 const TEST_DATABASE_NAME = 'resto_projo_test';
 const TEST_DATABASE_USER = 'resto_projo_app';
@@ -57,7 +61,9 @@ async function verifyTestDatabaseSchema() {
       to_regclass('public.users') IS NOT NULL
         AS users_exists,
       to_regclass('public.auth_rate_limits') IS NOT NULL
-        AS rate_limits_exists
+        AS rate_limits_exists,
+      to_regclass('public.restaurant_membership_audit_events')
+        IS NOT NULL AS audit_events_exists
   `);
 
   assert.equal(rows[0]?.memberships_exists, true);
@@ -65,20 +71,22 @@ async function verifyTestDatabaseSchema() {
   assert.equal(rows[0]?.sessions_exists, true);
   assert.equal(rows[0]?.users_exists, true);
   assert.equal(rows[0]?.rate_limits_exists, true);
+  assert.equal(rows[0]?.audit_events_exists, true);
 }
 
 export async function clearTestDatabase() {
-  // Re-check the actual connection immediately before destructive cleanup.
+  // Verify the application-side test connection first. The destructive
+  // cleanup itself is performed only by the separately authenticated
+  // and database-identity-verified migration role.
   await assertTestDatabaseConnection();
 
-  // Rate-limit counters are test state and must not leak between tests.
-  await pool.query('DELETE FROM public.auth_rate_limits');
+  const migrationPool = createTestMigrationDatabasePool();
 
-  // Respect foreign-key dependencies and application-role permissions.
-  await pool.query('DELETE FROM public.restaurant_memberships');
-  await pool.query('DELETE FROM public.restaurants');
-  await pool.query('DELETE FROM public.user_sessions');
-  await pool.query('DELETE FROM public.users');
+  try {
+    return await clearTestDatabaseUsingMigrator(migrationPool);
+  } finally {
+    await migrationPool.end();
+  }
 }
 
 export function registerDatabaseTestHooks() {

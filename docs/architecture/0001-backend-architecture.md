@@ -478,7 +478,7 @@ The following decisions will be finalized in subsequent implementation issues:
 - Exact session middleware and PostgreSQL session-store package.
 - Exact Argon2id library and production cost parameters.
 - Detailed API request and response schemas.
-- Fine-grained permission matrix.
+- Membership-management permissions are approved in [ADR-0003](0003-membership-management-authorization.md); broader restaurant-operation permissions remain deferred.
 - Email delivery and invitation infrastructure.
 - Production hosting provider.
 - Deployment topology and domain configuration.

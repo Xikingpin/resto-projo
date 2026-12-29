@@ -21,6 +21,8 @@ import {
   archiveRestaurant,
 } from './restaurants.service.js';
 
+import membershipsRouter from '../memberships/memberships.routes.js';
+
 const router = Router();
 
 function forwardValidationError(next, message) {
@@ -104,6 +106,9 @@ router.get(
   },
 );
 
+// Manage memberships within the selected restaurant.
+// The child router receives restaurantId through mergeParams.
+router.use('/:restaurantId/memberships', membershipsRouter);
 // Retrieve one restaurant visible to an active member.
 router.get(
   '/:id',

@@ -189,7 +189,7 @@ The exact idle and absolute timeout values must be approved before the first aut
 
 The restaurant-specific domain model and initial role boundaries are defined in [ADR-0002: Restaurant and Membership Domain Model](../architecture/0002-restaurant-membership-domain.md) and [the restaurant and membership database specification](../database/restaurants-and-memberships.md).
 
-These documents describe the intended architecture, not verified implementation status. Membership-based authorization, restaurant-scoped queries, ownership transactions, and cross-tenant security tests must be implemented and verified before restaurant functionality is released. The complete fine-grained permission matrix remains subject to separate documentation and approval before membership-based authorization is released.
+These documents describe the intended architecture, not verified implementation status. The membership-management permission matrix is approved in [ADR-0003: Restaurant Membership Management Authorization Matrix](../architecture/0003-membership-management-authorization.md). Permissions for other restaurant operations remain subject to separate documentation and approval. Membership-based authorization, restaurant-scoped queries, ownership transactions, and cross-tenant security tests must be implemented and verified before the corresponding functionality is released.
 
 ### 5.1 Default Deny
 
@@ -233,7 +233,7 @@ The initial roles remain:
 
 Roles belong to restaurant memberships, not global user accounts.
 
-The actual permission matrix must be documented and approved before membership-based authorization is released.
+Membership-management permissions are documented and approved in [ADR-0003: Restaurant Membership Management Authorization Matrix](../architecture/0003-membership-management-authorization.md). Permissions for other restaurant operations remain subject to separate documentation and approval.
 
 ### 5.5 Public User Directory
 
