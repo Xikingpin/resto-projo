@@ -8,7 +8,8 @@ const environmentPath = fileURLToPath(
 
 const EXPECTED_DATABASE = 'resto_projo_test';
 const EXPECTED_HOST = '127.0.0.1';
-const EXPECTED_PORT = 5433;
+const EXPECTED_PORT =
+  process.env.GITHUB_ACTIONS === 'true' ? 5432 : 5433;
 const EXPECTED_MIGRATOR_USER = 'resto_projo_migrator';
 
 function readMigrationEnvironment() {
