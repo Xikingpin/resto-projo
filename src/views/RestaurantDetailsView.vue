@@ -109,6 +109,14 @@
         >
           Archive restaurant
         </button>
+        <RouterLink
+          v-if="canManageStaff"
+          :to="{ name: 'restaurant-staff', params: { id: restaurant.id } }"
+          class="primary-button staff-management-link"
+          data-test="manage-restaurant-staff"
+        >
+          Manage staff
+        </RouterLink>
       </div>
 
       <p
@@ -350,6 +358,15 @@ export default {
       );
     },
 
+    canManageStaff() {
+      return (
+        this.restaurant !== null &&
+        this.restaurant.status === 'active' &&
+        ['owner', 'administrator'].includes(
+          this.restaurant.membershipRole,
+        )
+      );
+    },
     canArchive() {
       return (
         this.restaurant !== null &&
@@ -951,6 +968,11 @@ export default {
   justify-content: flex-end;
   gap: 10px;
   margin-bottom: 18px;
+}
+.staff-management-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
 }
 
 .danger-button {

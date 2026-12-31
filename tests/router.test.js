@@ -254,6 +254,30 @@ describe('application routes and authentication guards', () => {
     expect(router.currentRoute.value.name).toBe('login');
   });
 
+  it('registers restaurant staff management as a protected restaurant-scoped route', () => {
+    const route = router.resolve('/restaurants/restaurant-123/staff');
+
+    expect(route.name).toBe('restaurant-staff');
+    expect(route.params.id).toBe('restaurant-123');
+    expect(route.meta.requiresAuth).toBe(true);
+  });
+
+  it('redirects unauthenticated users from staff management and preserves the destination', async () => {
+    const destination = '/restaurants/restaurant-123/staff';
+
+    authMock.state.status = 'unknown';
+    authMock.initialize.mockImplementation(async () => {
+      authMock.state.status = 'unauthenticated';
+      authMock.state.user = null;
+      return 'unauthenticated';
+    });
+
+    await router.push(destination);
+
+    expect(router.currentRoute.value.name).toBe('login');
+    expect(router.currentRoute.value.query.redirect).toBe(destination);
+    expect(authMock.initialize).toHaveBeenCalledOnce();
+  });
   it('does not require authentication merely to view the not-found page', async () => {
     await router.push('/some-unknown-page');
 

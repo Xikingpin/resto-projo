@@ -1313,6 +1313,34 @@ describe('RestaurantDetailsView', () => {
     expect(wrapper.vm.restaurant.status).toBe('active');
     expect(replace).not.toHaveBeenCalled();
   });
+  it.each([
+    { role: 'owner', status: 'active', expected: true },
+    { role: 'administrator', status: 'active', expected: true },
+    { role: 'staff', status: 'active', expected: false },
+    { role: 'owner', status: 'suspended', expected: false },
+    { role: 'administrator', status: 'archived', expected: false },
+  ])(
+    'shows staff management for role $role and status $status only when permitted',
+    async ({ role, status, expected }) => {
+      restaurantMocks.getRestaurant.mockResolvedValueOnce({
+        data: {
+          restaurant: validRestaurant({
+            membership_role: role,
+            status,
+          }),
+        },
+      });
+
+      const { wrapper } = createRestaurantDetailsWrapper();
+      await flushPromises();
+
+      expect(wrapper.vm.canManageStaff).toBe(expected);
+
+      expect(
+        wrapper.find('[data-test="manage-restaurant-staff"]').exists(),
+      ).toBe(expected);
+    },
+  );
   it('moves focus into the archive dialog and restores it after cancellation', async () => {
     const { wrapper } = createRestaurantDetailsWrapper();
     await flushPromises();

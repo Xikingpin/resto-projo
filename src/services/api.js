@@ -23,6 +23,29 @@ function restaurantResourcePath(restaurantId) {
   return `restaurants/${encodeURIComponent(restaurantId)}`;
 }
 
+function restaurantMembershipCollectionPath(restaurantId) {
+  return `${restaurantResourcePath(restaurantId)}/memberships`;
+}
+
+function restaurantMembershipItemPath(restaurantId, membershipId) {
+  if (typeof membershipId !== 'string' || !membershipId.trim()) {
+    throw new TypeError('A valid membership identifier is required.');
+  }
+
+  return `${restaurantMembershipCollectionPath(restaurantId)}/${encodeURIComponent(membershipId)}`;
+}
+
+function assertMembershipCsrfToken(csrfToken) {
+  if (
+    typeof csrfToken !== 'string' ||
+    !/^[a-f0-9]{64}$/i.test(csrfToken)
+  ) {
+    throw new TypeError(
+      'A valid CSRF token is required to manage restaurant memberships.',
+    );
+  }
+}
+
 export function createApiClient({
   baseUrl = resolveApiBaseUrl(),
   fetchImpl = globalThis.fetch,
@@ -206,6 +229,113 @@ export function createApiClient({
       });
     },
 
+    getRestaurantMemberships(restaurantId) {
+      return request(restaurantMembershipCollectionPath(restaurantId));
+    },
+
+    getRestaurantMembership(restaurantId, membershipId) {
+      return request(
+        restaurantMembershipItemPath(restaurantId, membershipId),
+      );
+    },
+
+    async createRestaurantMembership({
+      restaurantId,
+      email,
+      role,
+      csrfToken,
+    }) {
+      assertMembershipCsrfToken(csrfToken);
+
+      return request(restaurantMembershipCollectionPath(restaurantId), {
+        method: 'POST',
+        headers: {
+          'X-CSRF-Token': csrfToken,
+        },
+        body: {
+          email,
+          role,
+        },
+      });
+    },
+
+    async updateRestaurantMembershipRole({
+      restaurantId,
+      membershipId,
+      role,
+      csrfToken,
+    }) {
+      assertMembershipCsrfToken(csrfToken);
+
+      return request(
+        restaurantMembershipItemPath(restaurantId, membershipId),
+        {
+          method: 'PATCH',
+          headers: {
+            'X-CSRF-Token': csrfToken,
+          },
+          body: {
+            role,
+          },
+        },
+      );
+    },
+
+    async suspendRestaurantMembership({
+      restaurantId,
+      membershipId,
+      csrfToken,
+    }) {
+      assertMembershipCsrfToken(csrfToken);
+
+      return request(
+        `${restaurantMembershipItemPath(restaurantId, membershipId)}/suspend`,
+        {
+          method: 'POST',
+          headers: {
+            'X-CSRF-Token': csrfToken,
+          },
+          body: {},
+        },
+      );
+    },
+
+    async reactivateRestaurantMembership({
+      restaurantId,
+      membershipId,
+      csrfToken,
+    }) {
+      assertMembershipCsrfToken(csrfToken);
+
+      return request(
+        `${restaurantMembershipItemPath(restaurantId, membershipId)}/reactivate`,
+        {
+          method: 'POST',
+          headers: {
+            'X-CSRF-Token': csrfToken,
+          },
+          body: {},
+        },
+      );
+    },
+
+    async revokeRestaurantMembership({
+      restaurantId,
+      membershipId,
+      csrfToken,
+    }) {
+      assertMembershipCsrfToken(csrfToken);
+
+      return request(
+        restaurantMembershipItemPath(restaurantId, membershipId),
+        {
+          method: 'DELETE',
+          headers: {
+            'X-CSRF-Token': csrfToken,
+          },
+        },
+      );
+    },
     getCurrentSession() {
       return request('auth/session');
     },
@@ -240,3 +370,17 @@ export const updateRestaurant = (options) => api.updateRestaurant(options);
 export const archiveRestaurant = (options) => api.archiveRestaurant(options);
 export const getCurrentSession = () => api.getCurrentSession();
 export const logoutUser = (options) => api.logoutUser(options);
+export const getRestaurantMemberships = (restaurantId) =>
+  api.getRestaurantMemberships(restaurantId);
+export const getRestaurantMembership = (restaurantId, membershipId) =>
+  api.getRestaurantMembership(restaurantId, membershipId);
+export const createRestaurantMembership = (options) =>
+  api.createRestaurantMembership(options);
+export const updateRestaurantMembershipRole = (options) =>
+  api.updateRestaurantMembershipRole(options);
+export const suspendRestaurantMembership = (options) =>
+  api.suspendRestaurantMembership(options);
+export const reactivateRestaurantMembership = (options) =>
+  api.reactivateRestaurantMembership(options);
+export const revokeRestaurantMembership = (options) =>
+  api.revokeRestaurantMembership(options);

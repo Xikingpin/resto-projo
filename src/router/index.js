@@ -37,6 +37,12 @@ const routes = [
         props: true,
       },
       {
+        path: 'restaurants/:id/staff',
+        name: 'restaurant-staff',
+        component: () => import('../views/RestaurantStaffView.vue'),
+        props: true,
+      },
+      {
         path: 'users',
         redirect: (to) => ({
           name: 'profile',
