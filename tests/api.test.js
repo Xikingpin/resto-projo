@@ -1108,3 +1108,397 @@ describe('frontend restaurant detail, update, and archive API client', () => {
     ]);
   });
 });
+
+// ISSUE #42.1A: RESTAURANT MEMBERSHIP API CLIENT TESTS
+
+describe('frontend restaurant membership API client', () => {
+  const restaurantId = 'restaurant/123';
+  const membershipId = 'membership/456';
+  const csrfToken = 'f'.repeat(64);
+
+  const membership = {
+    id: 'membership-123',
+    restaurant_id: 'restaurant-123',
+    role: 'staff',
+    status: 'active',
+    user: {
+      id: 'user-123',
+      name: 'Example Staff Member',
+      email: 'staff@example.com',
+    },
+  };
+
+  it('lists memberships within the encoded restaurant context', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        data: {
+          memberships: [membership],
+        },
+      }),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1/',
+      fetchImpl: fetchMock,
+    });
+
+    const result = await client.getRestaurantMemberships(restaurantId);
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    const [url, options] = fetchMock.mock.calls[0];
+
+    expect(url).toBe('/api/v1/restaurants/restaurant%2F123/memberships');
+    expect(options.method).toBe('GET');
+    expect(options.credentials).toBe('include');
+    expect(options.headers).toEqual({
+      Accept: 'application/json',
+    });
+    expect(options.body).toBeUndefined();
+
+    expect(result.data.memberships).toEqual([membership]);
+  });
+
+  it('retrieves one membership using encoded restaurant and membership identifiers', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        data: {
+          membership,
+        },
+      }),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    const result = await client.getRestaurantMembership(
+      restaurantId,
+      membershipId,
+    );
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    const [url, options] = fetchMock.mock.calls[0];
+
+    expect(url).toBe(
+      '/api/v1/restaurants/restaurant%2F123/memberships/membership%2F456',
+    );
+    expect(options.method).toBe('GET');
+    expect(options.credentials).toBe('include');
+    expect(options.body).toBeUndefined();
+
+    expect(result.data.membership).toEqual(membership);
+  });
+
+  it('adds an existing user using only email and an approved restaurant role', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        data: {
+          membership,
+        },
+      }, 201),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    const result = await client.createRestaurantMembership({
+      restaurantId,
+      email: 'staff@example.com',
+      role: 'staff',
+      csrfToken,
+      userId: 'untrusted-user-id',
+      status: 'revoked',
+      actorUserId: 'untrusted-actor-id',
+    });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    const [url, options] = fetchMock.mock.calls[0];
+
+    expect(url).toBe('/api/v1/restaurants/restaurant%2F123/memberships');
+    expect(options.method).toBe('POST');
+    expect(options.credentials).toBe('include');
+
+    expect(options.headers).toEqual({
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrfToken,
+    });
+
+    expect(JSON.parse(options.body)).toEqual({
+      email: 'staff@example.com',
+      role: 'staff',
+    });
+
+    expect(result.data.membership).toEqual(membership);
+  });
+
+  it('changes a membership role using only the approved role field', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        data: {
+          membership: {
+            ...membership,
+            role: 'administrator',
+          },
+        },
+      }),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    const result = await client.updateRestaurantMembershipRole({
+      restaurantId,
+      membershipId,
+      role: 'administrator',
+      csrfToken,
+      status: 'revoked',
+      userId: 'untrusted-user-id',
+      actorUserId: 'untrusted-actor-id',
+    });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    const [url, options] = fetchMock.mock.calls[0];
+
+    expect(url).toBe(
+      '/api/v1/restaurants/restaurant%2F123/memberships/membership%2F456',
+    );
+    expect(options.method).toBe('PATCH');
+    expect(options.credentials).toBe('include');
+
+    expect(options.headers).toEqual({
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrfToken,
+    });
+
+    expect(JSON.parse(options.body)).toEqual({
+      role: 'administrator',
+    });
+
+    expect(result.data.membership.role).toBe('administrator');
+  });
+
+  it('suspends and reactivates memberships through their dedicated endpoints', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        data: {
+          membership,
+        },
+      }),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    const actions = [
+      {
+        method: 'suspendRestaurantMembership',
+        suffix: 'suspend',
+      },
+      {
+        method: 'reactivateRestaurantMembership',
+        suffix: 'reactivate',
+      },
+    ];
+
+    for (const [index, action] of actions.entries()) {
+      await client[action.method]({
+        restaurantId,
+        membershipId,
+        csrfToken,
+      });
+
+      const [url, options] = fetchMock.mock.calls[index];
+
+      expect(url).toBe(
+        `/api/v1/restaurants/restaurant%2F123/memberships/membership%2F456/${action.suffix}`,
+      );
+      expect(options.method).toBe('POST');
+      expect(options.credentials).toBe('include');
+
+      expect(options.headers).toEqual({
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': csrfToken,
+      });
+
+      expect(JSON.parse(options.body)).toEqual({});
+    }
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('revokes membership access using DELETE without sending a request body', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        data: {
+          membership: {
+            ...membership,
+            status: 'revoked',
+          },
+        },
+      }),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    const result = await client.revokeRestaurantMembership({
+      restaurantId,
+      membershipId,
+      csrfToken,
+    });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    const [url, options] = fetchMock.mock.calls[0];
+
+    expect(url).toBe(
+      '/api/v1/restaurants/restaurant%2F123/memberships/membership%2F456',
+    );
+    expect(options.method).toBe('DELETE');
+    expect(options.credentials).toBe('include');
+
+    expect(options.headers).toEqual({
+      Accept: 'application/json',
+      'X-CSRF-Token': csrfToken,
+    });
+
+    expect(options.body).toBeUndefined();
+    expect(result.data.membership.status).toBe('revoked');
+  });
+
+  it.each([
+    undefined,
+    null,
+    '',
+    'invalid-token',
+    'a'.repeat(63),
+    'g'.repeat(64),
+  ])('rejects membership mutations without a valid CSRF token', async (invalidToken) => {
+    const fetchMock = vi.fn();
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    const common = {
+      restaurantId: 'restaurant-123',
+      membershipId: 'membership-123',
+      csrfToken: invalidToken,
+    };
+
+    const operations = [
+      () => client.createRestaurantMembership({
+        ...common,
+        email: 'staff@example.com',
+        role: 'staff',
+      }),
+      () => client.updateRestaurantMembershipRole({
+        ...common,
+        role: 'staff',
+      }),
+      () => client.suspendRestaurantMembership(common),
+      () => client.reactivateRestaurantMembership(common),
+      () => client.revokeRestaurantMembership(common),
+    ];
+
+    for (const operation of operations) {
+      await expect(operation()).rejects.toThrow(
+        'A valid CSRF token is required to manage restaurant memberships.',
+      );
+    }
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid restaurant and membership identifiers before making requests', async () => {
+    const fetchMock = vi.fn();
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    expect(() => client.getRestaurantMemberships('   ')).toThrow(
+      'A valid restaurant identifier is required.',
+    );
+
+    expect(() => client.getRestaurantMembership(
+      'restaurant-123',
+      '',
+    )).toThrow(
+      'A valid membership identifier is required.',
+    );
+
+    await expect(
+      client.createRestaurantMembership({
+        restaurantId: ' ',
+        email: 'staff@example.com',
+        role: 'staff',
+        csrfToken,
+      }),
+    ).rejects.toThrow(
+      'A valid restaurant identifier is required.',
+    );
+
+    await expect(
+      client.revokeRestaurantMembership({
+        restaurantId: 'restaurant-123',
+        membershipId: ' ',
+        csrfToken,
+      }),
+    ).rejects.toThrow(
+      'A valid membership identifier is required.',
+    );
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('preserves duplicate membership conflicts as a structured ApiError', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      createResponse({
+        error: {
+          code: 'MEMBERSHIP_CONFLICT',
+          message: 'The user already has a membership in this restaurant.',
+        },
+      }, 409),
+    );
+
+    const client = createApiClient({
+      baseUrl: '/api/v1',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(
+      client.createRestaurantMembership({
+        restaurantId: 'restaurant-123',
+        email: 'staff@example.com',
+        role: 'staff',
+        csrfToken,
+      }),
+    ).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 409,
+      code: 'MEMBERSHIP_CONFLICT',
+      message: 'The user already has a membership in this restaurant.',
+    });
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+});
